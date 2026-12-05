@@ -2,11 +2,23 @@
 <html lang="pt-BR">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}} · StickersMoney</title>
 <style>
-body{font:1rem/1.5 system-ui,sans-serif;max-width:74rem;margin:auto;padding:1rem;color:#14212b;background:#fff}a{color:#12569c}nav{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;border-bottom:1px solid #ccd;padding:.6rem 0}nav form{margin:0}label{display:block;margin:.6rem 0}input:not([type=checkbox]),select,button{font:inherit;max-width:100%;padding:.3rem}fieldset{margin:1rem 0;border:1px solid #ccd}dt{font-weight:600}dd{margin:0 0 .55rem}table{border-collapse:collapse}th,td{text-align:left;padding:.35rem .5rem;border:1px solid #ccd}section{margin-bottom:1.5rem}.scroll{overflow:auto}.warning{padding:.6rem;background:#fff3d4;color:#492900}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:0 1rem}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f6;color:#152721;font:1rem/1.5 system-ui,sans-serif}
+header{background:#102d25;color:#fff}
+nav,main{width:min(100% - 2rem,69rem);margin:auto}
+nav,.actions{display:flex;gap:.65rem;flex-wrap:wrap;align-items:center}
+nav{padding:1rem 0}nav form{margin:0}nav a{color:#effaf4;padding:.5rem .75rem;border-radius:.45rem;text-decoration:none}nav a:hover,nav a[aria-current=page]{background:#245447}.wordmark{font-weight:800;margin-right:.75rem}
+main{padding:1.75rem 0 3rem}h1,h2,h3,p{margin:0 0 .8rem}h1{font-size:clamp(1.7rem,5vw,2.45rem);line-height:1.15}h2{font-size:1.2rem}.muted,small{color:#495f56}small{display:block;font-weight:400;margin-top:.35rem}
+a{color:#106148}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #16765a;outline-offset:3px}
+.card,main>section{padding:clamp(1rem,3vw,1.5rem);border:1px solid #d6e2dc;background:white;border-radius:.8rem;margin:1rem 0}.editor{max-width:48rem}.editor label{font-weight:650}label{display:block;margin:.75rem 0}
+input:not([type=checkbox]):not([type=hidden]),select{display:block;width:100%;margin-top:.35rem;padding:.6rem .7rem;border:1px solid #a9bab1;border-radius:.45rem;background:white;color:inherit;font:inherit}input[type=checkbox]{accent-color:#0e6046}
+button,.button{display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:.45rem;padding:.6rem .9rem;min-height:2.65rem;background:#0d654b;color:white;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}button:hover,.button:hover{background:#094934}.secondary{background:white;color:#174a38;border-color:#a7bdb1}.secondary:hover{background:#eaf4ee}.actions{margin-top:1rem}
+fieldset{margin:1rem 0;border:1px solid #d6e2dc;border-radius:.5rem}dt{font-weight:650}dd{margin:0 0 .6rem}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.7rem;border-bottom:1px solid #e0e8e4}th{font-size:.875rem;color:#405a4e}.scroll{overflow:auto}.warning,.success,.mode{padding:.65rem .85rem;border-radius:.45rem}.warning{background:#fff0d1;color:#542e00}.success{background:#ddf5e7;color:#154c32}.mode{display:inline-block;background:#e4eee9;color:#29453a;font-size:.9rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:0 1rem}
 </style></head>
 <body>
-{{if ne .Mode "login"}}<nav aria-label="Administração"><a href="/offers">Pacotes</a>{{if .BrandingEnabled}}<a href="/branding">Marca das figurinhas</a>{{end}}<a href="/metrics">Métricas</a><a href="/simulator">Simulador</a>{{if not .PrivateHTTP}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form>{{end}}</nav>{{end}}
-<main><h1>{{.Title}}</h1>{{if ne .Mode "login"}}<p class="warning"><strong>Modo de pagamento:</strong> {{.PaymentMode}}</p>{{end}}{{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
+<header><nav aria-label="Menu principal"><span class="wordmark">StickerMoney</span>{{if ne .Mode "login"}}<a href="/offers" {{if or (eq .Mode "offers") (eq .Mode "edit")}}aria-current="page"{{end}}>Pacotes</a>{{if .BrandingEnabled}}<a href="/branding" {{if eq .Mode "branding"}}aria-current="page"{{end}}>Marca das figurinhas</a>{{end}}<a href="/metrics" {{if eq .Mode "metrics"}}aria-current="page"{{end}}>Métricas</a><a href="/simulator" {{if eq .Mode "simulator"}}aria-current="page"{{end}}>Simulador</a>{{if not .PrivateHTTP}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form>{{end}}{{end}}</nav></header>
+<main><h1>{{.Title}}</h1>{{if ne .Mode "login"}}<p class="mode"><strong>Pagamento:</strong> {{.PaymentMode}}</p>{{end}}
+{{if .Saved}}<p class="success" role="status">Alterações salvas.</p>{{end}}{{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
 {{if eq .Mode "login"}}
 <form method="post" action="/login">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -14,31 +26,29 @@ body{font:1rem/1.5 system-ui,sans-serif;max-width:74rem;margin:auto;padding:1rem
 <label>Senha <input type="password" name="password" autocomplete="current-password" maxlength="1024" required></label>
 <button>Entrar</button></form>
 {{else if eq .Mode "offers"}}
-<p>Vendas {{if .Paused}}pausadas{{else}}ativas{{end}}. A pausa não interrompe a conciliação de pagamentos.</p>
-<form method="post" action="/sales/preview"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="paused" value="{{if .Paused}}no{{else}}yes{{end}}">{{if .Paused}}Prévia: retomar vendas{{else}}Prévia: pausar vendas{{end}}</button></form>
-<p><a href="/offers/edit">Criar pacote</a></p>
+<section><h2>Vendas {{if .Paused}}pausadas{{else}}ativas{{end}}</h2><p class="muted">A pausa bloqueia novos pedidos, mas não interrompe pagamentos em andamento.</p>
+<div class="actions"><a class="button" href="/offers/edit">Criar pacote</a><form method="post" action="/sales/save"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="secondary" name="paused" value="{{if .Paused}}no{{else}}yes{{end}}">{{if .Paused}}Retomar vendas{{else}}Pausar vendas{{end}}</button></form></div></section>
 {{if .Offers}}<div class="scroll"><table><thead><tr><th>Pacote</th><th>Versão</th><th>Preço</th><th>Créditos</th><th>Ordem</th><th>Estado</th><th>Ação</th></tr></thead><tbody>
 {{range .Offers}}<tr><td>{{.Name}}</td><td>{{.Version}}</td><td>{{brl .PriceCents}}</td><td>{{.Credits}}</td><td>{{.SortOrder}}</td><td>{{if .Active}}Ativo{{else}}Inativo{{end}}</td><td><a href="/offers/edit?id={{.ID}}">Editar</a></td></tr>{{end}}
 </tbody></table></div>{{else}}<p>Nenhum pacote cadastrado.</p>{{end}}
 {{else if eq .Mode "edit"}}
-<form method="post" action="/offers/preview">
+<form class="card editor" method="post" action="/offers/save">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Offer.ID}}"><input type="hidden" name="version" value="{{.Offer.Version}}">
 <label>Nome <input name="name" required maxlength="80" value="{{.Offer.Name}}"></label>
-<label>Preço (centavos BRL) <input type="number" name="price" min="1" max="100000000" required value="{{if .Offer.PriceCents}}{{.Offer.PriceCents}}{{end}}"></label>
+<label>Preço (R$) <input name="price" inputmode="decimal" maxlength="12" placeholder="5,99" required value="{{.PriceInput}}"></label>
 <label>Créditos <input type="number" name="credits" min="1" max="1000000" required value="{{if .Offer.Credits}}{{.Offer.Credits}}{{end}}"></label>
 <label>Ordem de exibição <input type="number" name="sort" min="0" max="1000000" required value="{{.Offer.SortOrder}}"></label>
 <label><input type="checkbox" name="active" value="yes" {{if .Offer.Active}}checked{{end}}> Ativo</label>
-<button>Gerar prévia</button> <a href="/offers">Cancelar</a></form>
+<div class="actions"><button type="submit">Salvar pacote</button><a class="button secondary" href="/offers">Cancelar</a></div></form>
 {{else if eq .Mode "branding"}}
-<p>A alteração vale para novas conversões. Figurinhas já enviadas não mudam. A marca não muda o áudio original; a exibição de pacote e autor depende do aplicativo que recebe a figurinha.</p>
-<form method="post" action="/branding/preview">
+<p class="muted">A marca vale para as próximas figurinhas e não altera o áudio.</p>
+<form class="card editor" method="post" action="/branding/save">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Branding.Version}}">
 <label>Pacote da figurinha <input name="package" maxlength="80" value="{{.Branding.Package}}"></label>
 <label>Autor <input name="author" maxlength="80" value="{{.Branding.Author}}"></label>
-<p>Preencha pacote e autor juntos ou deixe ambos em branco para não gravar metadados.</p>
-<label>Marca visível (opcional) <input name="mark" maxlength="24" value="{{.Branding.Mark}}"></label>
-<p>Texto no canto inferior direito. Use caracteres disponíveis na fonte do servidor; deixe em branco para desativar.</p>
-<button>Gerar prévia</button></form>
+<small>Preencha nome do pacote e autor juntos, ou deixe os dois em branco. A exibição depende do WhatsApp.</small>
+<label>Texto na figurinha <input name="mark" maxlength="24" placeholder="Feito com StickerMoney" value="{{.Branding.Mark}}"><small>Aparece no canto inferior direito. Deixe em branco para não mostrar texto.</small></label>
+<div class="actions"><button type="submit">Salvar marca</button></div></form>
 {{else if eq .Mode "preview"}}
 <p>Revise antes de confirmar. A confirmação expira em cinco minutos ou ao gerar outra prévia nesta sessão.</p>
 {{with .OfferChange}}<p>Somente novas ofertas e pedidos serão afetados. Pedidos já emitidos mantêm seus dados.</p>

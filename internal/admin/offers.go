@@ -29,7 +29,7 @@ func (h *Handler) offers(w http.ResponseWriter, r *http.Request, csrf string) {
 		}
 		return offers[i].SortOrder < offers[j].SortOrder
 	})
-	h.render(w, http.StatusOK, pageData{Title: "Pacotes e vendas", Mode: "offers", CSRF: csrf, Offers: offers, Paused: paused})
+	h.render(w, http.StatusOK, pageData{Title: "Pacotes e vendas", Mode: "offers", CSRF: csrf, Offers: offers, Paused: paused, Saved: r.URL.Query().Get("saved") == "1"})
 }
 
 func (h *Handler) editOffer(w http.ResponseWriter, r *http.Request, csrf string) {
@@ -46,7 +46,13 @@ func (h *Handler) editOffer(w http.ResponseWriter, r *http.Request, csrf string)
 		}
 		offer = *found
 	}
-	h.render(w, http.StatusOK, pageData{Title: "Editar pacote", Mode: "edit", CSRF: csrf, Offer: offer})
+	title, price := "Criar pacote", ""
+	if offer.ID != "" {
+		title = "Editar pacote"
+		price = strings.TrimPrefix(brl(offer.PriceCents), "R$ ")
+		price = strings.ReplaceAll(price, ".", ",")
+	}
+	h.render(w, http.StatusOK, pageData{Title: title, Mode: "edit", CSRF: csrf, Offer: offer, PriceInput: price})
 }
 
 func (h *Handler) findOffer(r *http.Request, id string) (*Offer, error) {
@@ -70,11 +76,14 @@ func (h *Handler) previewOffer(w http.ResponseWriter, r *http.Request, key, csrf
 	id, name := v("id"), strings.TrimSpace(v("name"))
 	version, e1 := strconv.ParseInt(v("version"), 10, 64)
 	price, e2 := strconv.ParseInt(v("price"), 10, 64)
+	if r.URL.Path == "/offers/save" {
+		price, e2 = parsePriceBRL(v("price"))
+	}
 	credits, e3 := strconv.ParseInt(v("credits"), 10, 64)
 	order, e4 := strconv.ParseInt(v("sort"), 10, 64)
 	active := v("active")
 	if len(id) > 160 || strings.ContainsFunc(id, unicode.IsControl) || !utf8.ValidString(name) || name == "" || utf8.RuneCountInString(name) > 80 || strings.ContainsFunc(name, unicode.IsControl) || e1 != nil || e2 != nil || e3 != nil || e4 != nil || price < 1 || price > 100_000_000 || credits < 1 || credits > 1_000_000 || order < 0 || order > 1_000_000 || (active != "" && active != "yes") || (id == "" && version != 0) || (id != "" && version < 1) {
-		http.Error(w, "Dados inválidos. Confira nome, preço em centavos, créditos e ordem.", http.StatusBadRequest)
+		h.render(w, http.StatusBadRequest, pageData{Title: "Editar pacote", Mode: "edit", CSRF: csrf, Offer: Offer{ID: id, Version: version, Name: name, Credits: credits, SortOrder: order, Active: active == "yes"}, PriceInput: v("price"), Message: "Confira o nome, o preço (ex.: 5,99), os créditos e a ordem."})
 		return
 	}
 	var before *Offer
@@ -91,7 +100,12 @@ func (h *Handler) previewOffer(w http.ResponseWriter, r *http.Request, key, csrf
 		}
 	}
 	after := Offer{ID: id, Version: version, Name: name, PriceCents: price, Credits: credits, SortOrder: order, Active: active == "yes"}
-	h.makePreview(w, key, csrf, preview{offer: &OfferChange{Before: before, After: after}})
+	p := preview{offer: &OfferChange{Before: before, After: after}}
+	if r.URL.Path == "/offers/save" {
+		h.applyChange(w, r, p, h.now())
+		return
+	}
+	h.makePreview(w, key, csrf, p)
 }
 
 func (h *Handler) previewSales(w http.ResponseWriter, r *http.Request, key, csrf string) {
@@ -109,7 +123,12 @@ func (h *Handler) previewSales(w http.ResponseWriter, r *http.Request, key, csrf
 		conflict(w)
 		return
 	}
-	h.makePreview(w, key, csrf, preview{sales: &SalesChange{BeforePaused: before, AfterPaused: action == "yes"}})
+	p := preview{sales: &SalesChange{BeforePaused: before, AfterPaused: action == "yes"}}
+	if r.URL.Path == "/sales/save" {
+		h.applyChange(w, r, p, h.now())
+		return
+	}
+	h.makePreview(w, key, csrf, p)
 }
 
 func (h *Handler) makePreview(w http.ResponseWriter, key, csrf string, p preview) {
@@ -143,6 +162,10 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request, key, csrf stri
 		p, s.pending = s.pending, preview{}
 	}
 	h.mu.Unlock()
+	h.applyChange(w, r, p, now)
+}
+
+func (h *Handler) applyChange(w http.ResponseWriter, r *http.Request, p preview, now time.Time) {
 	var err error
 	redirect := "/offers"
 	switch {
@@ -176,9 +199,23 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request, key, csrf stri
 		unavailable(w)
 		return
 	}
-	http.Redirect(w, r, redirect, http.StatusSeeOther)
+	http.Redirect(w, r, redirect+"?saved=1", http.StatusSeeOther)
+}
+
+func parsePriceBRL(raw string) (int64, error) {
+	whole, frac, hasSeparator := strings.Cut(strings.ReplaceAll(strings.TrimSpace(raw), ",", "."), ".")
+	if whole == "" || hasSeparator && (len(frac) == 0 || len(frac) > 2) {
+		return 0, errors.New("preço inválido")
+	}
+	for _, c := range whole + frac {
+		if c < '0' || c > '9' {
+			return 0, errors.New("preço inválido")
+		}
+	}
+	cents, err := strconv.ParseInt(whole+frac+strings.Repeat("0", 2-len(frac)), 10, 64)
+	return cents, err
 }
 
 func conflict(w http.ResponseWriter) {
-	http.Error(w, "A alteração já está em vigor, mudou ou expirou. Volte ao formulário e gere nova prévia.", http.StatusConflict)
+	http.Error(w, "As configurações mudaram ou a edição expirou. Volte, recarregue o formulário e tente novamente.", http.StatusConflict)
 }

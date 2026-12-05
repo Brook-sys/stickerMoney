@@ -178,11 +178,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.offers(w, r, csrf)
 	case "GET /offers/edit":
 		h.editOffer(w, r, csrf)
-	case "POST /offers/preview":
+	case "POST /offers/save", "POST /offers/preview":
 		h.previewOffer(w, r, key, csrf)
-	case "POST /sales/preview":
+	case "POST /sales/save", "POST /sales/preview":
 		h.previewSales(w, r, key, csrf)
-	case "GET /branding", "POST /branding/preview":
+	case "GET /branding", "POST /branding/save", "POST /branding/preview":
 		h.branding(w, r, key, csrf)
 	case "POST /confirm":
 		h.confirm(w, r, key, csrf)

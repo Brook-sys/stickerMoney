@@ -53,7 +53,7 @@ func TestBrandingPreviewAndConfirmation(t *testing.T) {
 	confirm := url.Values{"csrf": {csrf}, "preview": {field(t, preview, "preview")}, "mark": {"untrusted override"}}
 	applied := request(h, "POST", "/confirm", confirm, cookie, testOrigin)
 	expect(t, applied, 303)
-	if applied.Header().Get("Location") != "/branding" || s.branding.Version != 1 || s.branding.Mark != "Marca" || s.changes[0].Actor != "operator" {
+	if applied.Header().Get("Location") != "/branding?saved=1" || s.branding.Version != 1 || s.branding.Mark != "Marca" || s.changes[0].Actor != "operator" {
 		t.Fatalf("unexpected confirmed branding: %+v %+v", s.branding, s.changes)
 	}
 	expect(t, request(h, "POST", "/confirm", confirm, cookie, testOrigin), 409)
@@ -65,6 +65,28 @@ func TestBrandingPreviewAndConfirmation(t *testing.T) {
 	s.branding.Version++
 	confirm.Set("preview", field(t, preview, "preview"))
 	expect(t, request(h, "POST", "/confirm", confirm, cookie, testOrigin), 409)
+}
+
+func TestBrandingSaveButtonWritesAndShowsSuccess(t *testing.T) {
+	s := &fakeBrandingStore{}
+	h, err := New(Config{Origin: testOrigin, Username: "operator", Password: testPassword, SessionTTL: time.Minute}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, csrf := signIn(t, h)
+	page := request(h, "GET", "/branding", nil, cookie, "")
+	if !strings.Contains(page.Body.String(), `action="/branding/save"`) || !strings.Contains(page.Body.String(), "Salvar marca") {
+		t.Fatal("direct save missing")
+	}
+	values := url.Values{"csrf": {csrf}, "version": {field(t, page, "version")}, "package": {"Figurinhas"}, "author": {"Equipe"}, "mark": {"Feito aqui"}}
+	expect(t, request(h, "POST", "/branding/save", values, cookie, "https://other.example.test"), 403)
+	saved := request(h, "POST", "/branding/save", values, cookie, testOrigin)
+	expect(t, saved, 303)
+	page = request(h, "GET", saved.Header().Get("Location"), nil, cookie, "")
+	if s.branding.Mark != "Feito aqui" || !strings.Contains(page.Body.String(), "Alterações salvas.") || !strings.Contains(page.Body.String(), `value="Feito aqui"`) {
+		t.Fatal("save did not persist or display success")
+	}
+	expect(t, request(h, "POST", "/branding/save", values, cookie, testOrigin), 409)
 }
 
 func TestPaymentModeLabels(t *testing.T) {

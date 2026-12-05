@@ -37,7 +37,7 @@ func (h *Handler) branding(w http.ResponseWriter, r *http.Request, key, csrf str
 		return
 	}
 	if r.Method == http.MethodGet {
-		h.render(w, http.StatusOK, pageData{Title: "Marca das figurinhas", Mode: "branding", CSRF: csrf, Branding: before})
+		h.render(w, http.StatusOK, pageData{Title: "Marca das figurinhas", Mode: "branding", CSRF: csrf, Branding: before, Saved: r.URL.Query().Get("saved") == "1"})
 		return
 	}
 	v := r.PostForm.Get
@@ -48,14 +48,27 @@ func (h *Handler) branding(w http.ResponseWriter, r *http.Request, key, csrf str
 	}
 	after := BrandingSettings{Version: version, Branding: media.Branding{Package: v("package"), Author: v("author"), Mark: v("mark")}}
 	if err := after.Validate(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		h.render(w, http.StatusBadRequest, pageData{Title: "Marca das figurinhas", Mode: "branding", CSRF: csrf, Branding: after, Message: err.Error()})
 		return
 	}
-	if version != before.Version || after.Branding == before.Branding {
+	if version != before.Version {
 		conflict(w)
 		return
 	}
-	h.makePreview(w, key, csrf, preview{branding: &BrandingChange{Before: before, After: after}})
+	p := preview{branding: &BrandingChange{Before: before, After: after}}
+	if r.URL.Path == "/branding/save" {
+		if after.Branding == before.Branding {
+			http.Redirect(w, r, "/branding?saved=1", http.StatusSeeOther)
+			return
+		}
+		h.applyChange(w, r, p, h.now())
+		return
+	}
+	if after.Branding == before.Branding {
+		conflict(w)
+		return
+	}
+	h.makePreview(w, key, csrf, p)
 }
 
 func paymentModeLabel(mode string) string {

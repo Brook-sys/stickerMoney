@@ -165,6 +165,28 @@ func TestPrivateHTTPNoLoginKeepsFormProtection(t *testing.T) {
 	}
 }
 
+func TestOfferSaveUsesReais(t *testing.T) {
+	s := &fakeStore{}
+	h := newTestHandler(t, s)
+	cookie, csrf := signIn(t, h)
+	page := request(h, "GET", "/offers/edit", nil, cookie, "")
+	if !strings.Contains(page.Body.String(), `action="/offers/save"`) || !strings.Contains(page.Body.String(), "Salvar pacote") {
+		t.Fatal("save button missing")
+	}
+	values := url.Values{"csrf": {csrf}, "name": {"Pacote"}, "version": {"0"}, "price": {"5,999"}, "credits": {"30"}, "sort": {"0"}, "active": {"yes"}}
+	bad := request(h, "POST", "/offers/save", values, cookie, testOrigin)
+	expect(t, bad, 400)
+	if !strings.Contains(bad.Body.String(), `value="5,999"`) || len(s.offers) != 0 {
+		t.Fatal("invalid price was lost or saved")
+	}
+	values.Set("price", "5,99")
+	saved := request(h, "POST", "/offers/save", values, cookie, testOrigin)
+	expect(t, saved, 303)
+	if len(s.offers) != 1 || s.offers[0].PriceCents != 599 || saved.Header().Get("Location") != "/offers?saved=1" {
+		t.Fatal("price wasn't saved correctly")
+	}
+}
+
 func TestPrivateAuthenticationAndCSRF(t *testing.T) {
 	s := &fakeStore{}
 	h := newTestHandler(t, s)

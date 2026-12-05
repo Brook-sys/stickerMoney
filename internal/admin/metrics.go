@@ -20,6 +20,8 @@ type distribution struct {
 }
 
 type pageData struct {
+	Saved                       bool
+	PriceInput                  string
 	PrivateHTTP                 bool
 	PaymentMode                 string
 	BrandingEnabled             bool
