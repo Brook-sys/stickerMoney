@@ -37,7 +37,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("StickerMoney: pair | panel | serve | serve -allow CHAT (spike) | convert -input VIDEO -output DIR | resolve -job ID -result delivered|release | reconcile -payment-id ID")
+		fmt.Println("StickerMoney: pair | panel | serve | serve -allow CHAT (spike) | convert -input VIDEO -output DIR | uncertain | resolve -job ID -result delivered|release | reconcile -payment-id ID")
 		return nil
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -58,6 +58,8 @@ func run(ctx context.Context, args []string) error {
 		return runPanel(ctx, *state)
 	case "reconcile":
 		return reconcilePayment(ctx, *state, *paymentID)
+	case "uncertain":
+		return listUncertain(ctx, *state)
 	case "resolve":
 		return resolveJob(ctx, *state, *job, *result)
 	case "pair", "serve":

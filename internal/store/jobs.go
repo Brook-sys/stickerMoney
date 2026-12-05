@@ -360,6 +360,27 @@ func setJobState(ctx context.Context, tx *sql.Tx, j Job, target JobState, ref, r
 	return err
 }
 
+// UncertainJobs returns recent unresolved sends without fetching media.
+func (s *Store) UncertainJobs(ctx context.Context, limit int) ([]Job, error) {
+	if limit < 1 || limit > 100 {
+		return nil, ErrInvalid
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+jobColumns+jobsFrom+`WHERE j.state='uncertain' ORDER BY j.uncertain_at,j.id LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var jobs []Job
+	for rows.Next() {
+		j, err := scanJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, j)
+	}
+	return jobs, rows.Err()
+}
+
 // ResolveUncertain settles an uncertain send without retrying it. Passing false
 // is an explicit release decision, not evidence that transport did not deliver.
 func (s *Store) ResolveUncertain(ctx context.Context, id int64, delivered bool, reason string) error {

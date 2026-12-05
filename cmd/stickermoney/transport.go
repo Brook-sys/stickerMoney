@@ -42,6 +42,9 @@ func incomingMessage(raw any, allowed map[types.JID]bool) (incoming, bool) {
 	if _, err := privateJID(j.String()); err != nil || (len(allowed) > 0 && !allowed[j]) {
 		return incoming{}, false
 	}
+	if len(evt.Info.ID) > 128 {
+		return incoming{}, false
+	}
 	msg := incoming{chat: j.String(), id: evt.Info.ID, text: strings.TrimSpace(evt.Message.GetConversation())}
 	if msg.text == "" {
 		msg.text = strings.TrimSpace(evt.Message.GetExtendedTextMessage().GetText())
@@ -62,7 +65,10 @@ func incomingMessage(raw any, allowed map[types.JID]bool) (incoming, bool) {
 			msg.size = -1
 		}
 	}
-	return msg, true
+	if len(msg.text) > 512 {
+		msg.text = "ajuda"
+	}
+	return msg, msg.size != 0 || msg.text != ""
 }
 
 func (w whatsappTransport) Download(ctx context.Context, _ bot.Key, video bot.Video, limit int64) ([]byte, error) {

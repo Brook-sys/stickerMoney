@@ -12,6 +12,7 @@ type StageMetric struct {
 	JobID                   int64
 	Attempt                 int
 	Stage, Profile, Outcome string
+	Credit                  CreditKind // Populated by StageMetrics from the job.
 	Wall, OutputDuration    time.Duration
 	CPU                     *time.Duration
 	PeakBytes               *int64
@@ -50,8 +51,8 @@ func (s *Store) StageMetrics(ctx context.Context, from, to time.Time, limit int)
 	if !from.Before(to) || limit < 1 || limit > 10000 {
 		return nil, ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT job_id,attempt,stage,profile,outcome,wall_ns,cpu_ns,peak_bytes,input_bytes,output_bytes,output_ns,at
-	 FROM stage_metrics WHERE at>=? AND at<? ORDER BY at,job_id,attempt,stage LIMIT ?`, from.UnixMilli(), to.UnixMilli(), limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT m.job_id,m.attempt,m.stage,m.profile,m.outcome,m.wall_ns,m.cpu_ns,m.peak_bytes,m.input_bytes,m.output_bytes,m.output_ns,m.at,COALESCE(j.credit,'')
+	 FROM stage_metrics m JOIN jobs j ON j.id=m.job_id WHERE m.at>=? AND m.at<? ORDER BY m.at,m.job_id,m.attempt,m.stage LIMIT ?`, from.UnixMilli(), to.UnixMilli(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +62,7 @@ func (s *Store) StageMetrics(ctx context.Context, from, to time.Time, limit int)
 		var m StageMetric
 		var cpu, peak sql.NullInt64
 		var at int64
-		if err := rows.Scan(&m.JobID, &m.Attempt, &m.Stage, &m.Profile, &m.Outcome, &m.Wall, &cpu, &peak, &m.InputBytes, &m.OutputBytes, &m.OutputDuration, &at); err != nil {
+		if err := rows.Scan(&m.JobID, &m.Attempt, &m.Stage, &m.Profile, &m.Outcome, &m.Wall, &cpu, &peak, &m.InputBytes, &m.OutputBytes, &m.OutputDuration, &at, &m.Credit); err != nil {
 			return nil, err
 		}
 		if cpu.Valid {

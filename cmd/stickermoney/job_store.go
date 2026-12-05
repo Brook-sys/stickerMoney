@@ -24,6 +24,30 @@ func databaseName(provider string) string {
 	return "app.db"
 }
 
+func listUncertain(ctx context.Context, state string) error {
+	unlock, err := lockState(state)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	db, err := store.Open(ctx, filepath.Join(state, databaseName(os.Getenv("STICKER_PAYMENT"))))
+	if err != nil {
+		return errors.New("não foi possível abrir banco da aplicação")
+	}
+	defer db.Close()
+	jobs, err := db.UncertainJobs(ctx, 100)
+	if err != nil {
+		return errors.New("não foi possível listar reservas incertas")
+	}
+	if len(jobs) == 0 {
+		fmt.Println("Nenhuma entrega incerta.")
+	}
+	for _, j := range jobs {
+		fmt.Printf("job=%d em=%s motivo=%s\n", j.ID, j.UncertainAt.Format(time.RFC3339), j.Reason)
+	}
+	return nil
+}
+
 func resolveJob(ctx context.Context, state string, id int64, result string) error {
 	if id <= 0 || (result != "delivered" && result != "release") {
 		return errors.New("use resolve -job ID -result delivered|release")

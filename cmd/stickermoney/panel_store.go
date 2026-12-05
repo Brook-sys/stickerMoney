@@ -198,7 +198,7 @@ func (p panelStore) AttemptTelemetry(ctx context.Context, q admin.TelemetryQuery
 		if !ok {
 			i = len(all)
 			index[k] = i
-			all = append(all, admin.Attempt{At: r.At, Profile: r.Profile})
+			all = append(all, admin.Attempt{At: r.At, Profile: r.Profile, Credit: string(r.Credit)})
 		}
 		a := &all[i]
 		switch r.Stage {
@@ -228,7 +228,7 @@ func (p panelStore) AttemptTelemetry(ctx context.Context, q admin.TelemetryQuery
 		limit = 100
 	}
 	for _, a := range all {
-		if (q.Profile != "" && q.Profile != a.Profile) || (q.Outcome != "" && q.Outcome != a.Outcome) || q.Credit != "" {
+		if (q.Profile != "" && q.Profile != a.Profile) || (q.Outcome != "" && q.Outcome != a.Outcome) || (q.Credit != "" && q.Credit != a.Credit) {
 			continue
 		}
 		if (q.MinOutputSeconds > 0 && (a.OutputSeconds == nil || *a.OutputSeconds < q.MinOutputSeconds)) || (q.MaxOutputSeconds > 0 && (a.OutputSeconds == nil || *a.OutputSeconds > q.MaxOutputSeconds)) {
