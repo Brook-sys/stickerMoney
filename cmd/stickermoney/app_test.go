@@ -1,0 +1,204 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Brook-sys/stickerMoney/internal/bot"
+	"github.com/Brook-sys/stickerMoney/internal/payment"
+	"github.com/Brook-sys/stickerMoney/internal/store"
+)
+
+func testDB(t *testing.T) *store.Store {
+	t.Helper()
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := (appStore{db: db}).start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+type testTransport struct{ downloads atomic.Int64 }
+
+func (f *testTransport) Download(context.Context, bot.Key, bot.Video, int64) ([]byte, error) {
+	f.downloads.Add(1)
+	return []byte("input"), nil
+}
+func (*testTransport) SendText(context.Context, bot.Key, string) error { return nil }
+func (*testTransport) SendSticker(context.Context, bot.Key, bot.Sticker) (bot.SendResult, error) {
+	return bot.SendResult{Delivery: bot.Sent, Ref: "sent"}, nil
+}
+
+func TestBatchThirtyWithSQLite(t *testing.T) {
+	repo := appStore{db: testDB(t)}
+	transport := new(testTransport)
+	cfg := bot.DefaultConfig()
+	cfg.PollInterval = 2 * time.Millisecond
+	cfg.Workers = 3
+	cfg.Observe = repo.observe
+	e, err := bot.New(cfg, repo, transport, bot.ConvertFunc(func(context.Context, []byte) (bot.Sticker, error) {
+		return bot.Sticker{WebP: []byte("image"), Opus: []byte("sound"), Seconds: 1}, nil
+	}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := make([]bot.Event, 30)
+	for i := range batch {
+		batch[i] = bot.Event{Key: bot.Key{AccountID: "bot", ChatID: "test", MessageID: string(rune('A' + i))}, Private: true, Video: &bot.Video{Ref: "opaque", MIME: "video/mp4", SizeBytes: 5}}
+	}
+	if err := e.HandleBatch(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.HandleBatch(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = e.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	deadline, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stop()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-deadline.Done():
+			t.Fatal("jobs did not settle")
+		case <-tick.C:
+		}
+		s, err := repo.db.Stats(deadline, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.FreeDeliveries == 2 {
+			if s.Rejected != 28 || s.OpenReservations != 0 || transport.downloads.Load() != 2 {
+				t.Fatalf("stats=%+v downloads=%d", s, transport.downloads.Load())
+			}
+			return
+		}
+	}
+}
+
+func TestSimulatedPurchaseIsScopedAndIdempotent(t *testing.T) {
+	db := testDB(t)
+	shop, _ := newCommerce(settings{provider: payment.ProviderFake}, db)
+	key := bot.Key{AccountID: "bot", ChatID: "one", MessageID: "request"}
+	text, err := shop.Buy(t.Context(), key, "dez:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, id, ok := strings.Cut(text, "comprar confirmar ")
+	if !ok {
+		t.Fatal(text)
+	}
+	other := key
+	other.ChatID = "two"
+	if s, err := shop.Buy(t.Context(), other, "confirmar "+id); err != nil || !strings.Contains(s, "não encontrado") {
+		t.Fatalf("%q %v", s, err)
+	}
+	for range 2 {
+		if _, err := shop.Buy(t.Context(), key, "confirmar "+id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := db.Balance(t.Context(), key.AccountID, key.ChatID)
+	if err != nil || b.Paid != 10 || b.Free != 2 {
+		t.Fatalf("%+v %v", b, err)
+	}
+	if databaseName(payment.ProviderFake) == databaseName(payment.ProviderMercadoPago) {
+		t.Fatal("simulation shares live ledger")
+	}
+}
+
+type fakeWebhook struct {
+	payment.Gateway
+	snap   payment.Payment
+	denied bool
+}
+
+func (f *fakeWebhook) NotificationID(*http.Request) (string, error) {
+	if f.denied {
+		return "", payment.ErrInvalidSignature
+	}
+	return f.snap.ID, nil
+}
+func (f *fakeWebhook) FetchPayment(context.Context, string) (payment.Payment, error) {
+	return f.snap, nil
+}
+func TestReversalBeforeApprovalDoesNotGrant(t *testing.T) {
+	db := testDB(t)
+	o, err := db.CreateOrder(t.Context(), store.NewOrder{ID: "reversed", Bot: "bot", Chat: "chat", OfferID: "dez", OfferVersion: 1, Provider: "fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := store.Payment{OrderID: o.ID, Provider: o.Provider, ProviderRef: "payment", Currency: o.Currency, AmountCents: o.PriceCents}
+	for _, reversed := range []bool{true, false, true} {
+		if err := db.ApplyVerified(t.Context(), p, reversed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := db.Balance(t.Context(), o.Bot, o.Chat)
+	if err != nil || b.Paid != 0 {
+		t.Fatalf("%+v %v", b, err)
+	}
+}
+
+func TestWebhookChecksAuthoritativeData(t *testing.T) {
+	db := testDB(t)
+	_, err := db.CreateOrder(t.Context(), store.NewOrder{ID: "test-order", Bot: "one", Chat: "two", OfferID: "dez", OfferVersion: 1, Provider: payment.ProviderMercadoPago})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := &fakeWebhook{snap: payment.Payment{ID: "123", ExternalReference: "test-order", Status: payment.StatusApproved, CollectorID: "99", AmountCents: 300, Currency: "BRL"}, denied: true}
+	c := commerce{db: db, provider: payment.ProviderMercadoPago, collector: "42", gateway: gw, slots: make(chan struct{}, 1)}
+	post := func() int {
+		w := httptest.NewRecorder()
+		c.webhook(w, httptest.NewRequest(http.MethodPost, "/webhook/pix", strings.NewReader(`{"status":"approved"}`)))
+		return w.Code
+	}
+	if code := post(); code != 401 {
+		t.Fatalf("unsigned=%d", code)
+	}
+	gw.denied = false
+	if err := c.apply(t.Context(), gw.snap); !errors.Is(err, store.ErrPaymentMismatch) {
+		t.Fatalf("wrong merchant: %v", err)
+	}
+	gw.snap.CollectorID = "42"
+	gw.snap.AmountCents = 299
+	if err := c.apply(t.Context(), gw.snap); !errors.Is(err, store.ErrPaymentMismatch) {
+		t.Fatalf("wrong amount: %v", err)
+	}
+	gw.snap.AmountCents = 300
+	for range 2 {
+		if code := post(); code != 200 {
+			t.Fatalf("approval=%d", code)
+		}
+	}
+	gw.snap.Status = payment.StatusRefunded
+	if code := post(); code != 200 {
+		t.Fatal(code)
+	}
+	gw.snap.Status = payment.StatusApproved
+	if code := post(); code != 200 {
+		t.Fatal(code)
+	}
+	o, err := db.GetOrder(t.Context(), "test-order")
+	if err != nil || o.State != store.OrderRefunded {
+		t.Fatalf("%+v %v", o, err)
+	}
+	b, err := db.Balance(t.Context(), "one", "two")
+	if err != nil || b.Paid != 10 {
+		t.Fatalf("%+v %v", b, err)
+	}
+}

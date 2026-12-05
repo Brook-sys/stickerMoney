@@ -1,5 +1,7 @@
 # Prova técnica — figurinha com áudio
 
+Este roteiro usa o comando antigo `serve -allow`, isolado da [operação do bot completo](operacao.md).
+
 Protótipo para um número dedicado e **um chat privado de teste**. Não é um bot comercial. Não tem fila durável, cobrança, créditos ou painel. Não usar com clientes. A conexão usa WhatsMeow, que não é integração oficial; verificar as regras aplicáveis antes de usar. Não foi identificada uma rota oficial documentada para enviar este formato; isso não prova que nenhuma exista.
 
 ## Teste local sem WhatsApp

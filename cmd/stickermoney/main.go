@@ -37,7 +37,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("StickerMoney experimental: pair | serve -allow CHAT | convert -input VIDEO -output DIR")
+		fmt.Println("StickerMoney: pair | panel | serve | serve -allow CHAT (spike) | convert -input VIDEO -output DIR | resolve -job ID -result delivered|release | reconcile -payment-id ID")
 		return nil
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -45,27 +45,44 @@ func run(ctx context.Context, args []string) error {
 	allow := fs.String("allow", "", "exact private test chat JID")
 	input := fs.String("input", "", "local MP4 file")
 	output := fs.String("output", "", "new output directory")
+	job := fs.Int64("job", 0, "uncertain job ID")
+	result := fs.String("result", "", "delivered or release")
+	paymentID := fs.String("payment-id", "", "provider payment ID")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
 	switch args[0] {
 	case "convert":
 		return convertLocal(ctx, *input, *output)
+	case "panel":
+		return runPanel(ctx, *state)
+	case "reconcile":
+		return reconcilePayment(ctx, *state, *paymentID)
+	case "resolve":
+		return resolveJob(ctx, *state, *job, *result)
 	case "pair", "serve":
 	default:
 		return errors.New("unknown command; use help")
 	}
 	var chat types.JID
-	if args[0] == "serve" {
+	if args[0] == "serve" && *allow != "" {
 		var err error
 		chat, err = types.ParseJID(*allow)
 		if err != nil || chat.User == "" || chat.Device != 0 || (chat.Server != types.DefaultUserServer && chat.Server != types.HiddenUserServer) {
 			return errors.New("serve requires one exact private test chat via -allow")
 		}
 	}
-	if err := os.MkdirAll(*state, 0700); err != nil {
+	if args[0] == "serve" && *allow == "" {
+		if len(fs.Args()) != 0 {
+			return errors.New("unexpected serve arguments")
+		}
+		return runApp(ctx, *state)
+	}
+	unlock, err := lockState(*state)
+	if err != nil {
 		return err
 	}
+	defer unlock()
 	path, err := filepath.Abs(filepath.Join(*state, "session.db"))
 	if err != nil {
 		return err

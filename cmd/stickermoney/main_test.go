@@ -36,7 +36,7 @@ func TestMediaBodyIsBounded(t *testing.T) {
 }
 
 func TestServeRequiresPrivateTester(t *testing.T) {
-	for _, chat := range []string{"", "test@g.us", "status@broadcast", "test@newsletter"} {
+	for _, chat := range []string{"test@g.us", "status@broadcast", "test@newsletter"} {
 		if run(t.Context(), []string{"serve", "-allow", chat}) == nil {
 			t.Fatalf("accepted %q", chat)
 		}
