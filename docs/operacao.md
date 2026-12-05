@@ -11,8 +11,10 @@ docker volume create stickermoney-data
 docker run --rm -it -v stickermoney-data:/app/data ghcr.io/brook-sys/stickermoney:experimental pair
 docker run --rm -it --memory=512m --cpus=1 \
   -v stickermoney-data:/app/data --env-file .env \
-  ghcr.io/brook-sys/stickermoney:experimental serve
+  ghcr.io/brook-sys/stickermoney:experimental
 ```
+
+A imagem inicia `serve` por padrão. Configure `STICKER_STATE_DIR` no ambiente para reutilizar uma sessão em um subdiretório do volume; sem essa variável, o padrão é `/app/data` na imagem. A opção `-state` tem precedência sobre a variável.
 
 ### Alternativa: parear por código
 

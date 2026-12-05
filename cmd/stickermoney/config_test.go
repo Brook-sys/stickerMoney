@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestStateDirectoryFromEnvironment(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "env")
+	t.Setenv("STICKER_STATE_DIR", dir)
+	t.Setenv("STICKER_PAYMENT", "fake")
+	if err := run(t.Context(), []string{"uncertain"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "simulated.db")); err != nil {
+		t.Fatal(err)
+	}
+	explicit := filepath.Join(t.TempDir(), "flag")
+	if err := run(t.Context(), []string{"uncertain", "-state", explicit}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(explicit, "simulated.db")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConfigKeepsLivePaymentsOptIn(t *testing.T) {
 	env := map[string]string{}
 	read := func(k string) string { return env[k] }

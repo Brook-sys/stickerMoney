@@ -41,7 +41,11 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	state := fs.String("state", "data", "private session directory")
+	stateDir := os.Getenv("STICKER_STATE_DIR")
+	if stateDir == "" {
+		stateDir = "data"
+	}
+	state := fs.String("state", stateDir, "private session directory")
 	allow := fs.String("allow", "", "exact private test chat JID")
 	input := fs.String("input", "", "local MP4 file")
 	output := fs.String("output", "", "new output directory")

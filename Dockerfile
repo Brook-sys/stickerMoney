@@ -20,4 +20,4 @@ WORKDIR /app
 COPY --from=build /out/stickermoney /usr/local/bin/stickermoney
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/stickermoney"]
-CMD ["help"]
+CMD ["serve"]
