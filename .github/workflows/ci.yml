@@ -1,0 +1,62 @@
+name: Test and publish experimental image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sticker-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+      - name: Check Go source
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go mod verify
+          go vet ./...
+          go test -race ./...
+      - name: Build image and test runtime
+        run: |
+          docker build -t stickermoney:ci .
+          docker run --rm --network none stickermoney:ci help
+          docker run --rm --network none --entrypoint sh stickermoney:ci -c 'test "$(id -u)" != 0 && ffmpeg -version && ffprobe -version'
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -t "ghcr.io/brook-sys/stickermoney:sha-${GITHUB_SHA}" .
+      - name: Publish to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1' EXIT
+          image=ghcr.io/brook-sys/stickermoney
+          docker push "$image:sha-${GITHUB_SHA}"
+          docker tag "$image:sha-${GITHUB_SHA}" "$image:experimental"
+          docker push "$image:experimental"
