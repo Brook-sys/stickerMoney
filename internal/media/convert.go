@@ -1,0 +1,118 @@
+// Package media implements the bounded proof-of-concept conversion profile.
+package media
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"time"
+)
+
+const MaxInput = 16 << 20
+const MaxSeconds = 5 // Experimental; not an advertised WhatsApp limit.
+const maxOutput = 500_000
+
+var ErrInput = errors.New("vídeo inválido, sem áudio ou acima do limite experimental")
+
+type Sticker struct {
+	WebP, Opus []byte
+	Seconds    float64
+	Cut        bool
+}
+
+type stream struct {
+	Index         int
+	CodecType     string `json:"codec_type"`
+	Width, Height int
+	Disposition   struct {
+		Attached int `json:"attached_pic"`
+	}
+}
+
+// ConvertMP4 only handles the experimental MP4/MOV profile, not arbitrary URLs or files.
+func ConvertMP4(ctx context.Context, input []byte) (Sticker, error) {
+	if len(input) == 0 || len(input) > MaxInput {
+		return Sticker{}, ErrInput
+	}
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	dir, err := os.MkdirTemp("", "stickermoney-")
+	if err != nil {
+		return Sticker{}, err
+	}
+	defer os.RemoveAll(dir)
+	src := filepath.Join(dir, "input.mp4")
+	if err := os.WriteFile(src, input, 0600); err != nil {
+		return Sticker{}, err
+	}
+	const demuxer = "mov"
+	// Force a local-file-only demuxer and disallow external MOV references.
+	local := []string{"-protocol_whitelist", "file", "-enable_drefs", "0", "-f", demuxer}
+	args := append([]string{"-v", "error"}, local...)
+	args = append(args, "-show_entries", "format=duration:stream=index,codec_type,width,height:stream_disposition=attached_pic", "-of", "json", src)
+	raw, err := exec.CommandContext(ctx, "ffprobe", args...).Output()
+	if err != nil {
+		return Sticker{}, fmt.Errorf("%w: probe", ErrInput)
+	}
+	var meta struct {
+		Streams []stream
+		Format  struct{ Duration string }
+	}
+	if json.Unmarshal(raw, &meta) != nil {
+		return Sticker{}, ErrInput
+	}
+	var video, audio = -1, -1
+	for _, s := range meta.Streams {
+		if s.CodecType == "video" && s.Disposition.Attached == 0 && video < 0 {
+			if s.Width <= 0 || s.Height <= 0 || s.Width > 4096 || s.Height > 4096 || s.Width*s.Height > 4096*2160 {
+				return Sticker{}, ErrInput
+			}
+			video = s.Index
+		}
+		if s.CodecType == "audio" && audio < 0 {
+			audio = s.Index
+		}
+	}
+	duration, err := strconv.ParseFloat(meta.Format.Duration, 64)
+	if err != nil || math.IsNaN(duration) || duration < 0.2 || duration > 180 || video < 0 || audio < 0 {
+		return Sticker{}, ErrInput
+	}
+	seconds := min(duration, MaxSeconds)
+	base := append([]string{"-v", "error", "-nostdin", "-filter_threads", "1", "-threads", "1"}, local...)
+	base = append(base, "-i", src, "-t", strconv.FormatFloat(seconds, 'f', 3, 64), "-map_metadata", "-1")
+	webp, opus := filepath.Join(dir, "video.webp"), filepath.Join(dir, "audio.ogg")
+	videoArgs := append(append([]string(nil), base...), "-map", fmt.Sprintf("0:%d", video), "-an", "-vf", "fps=10,scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=512:512:(ow-iw)/2:(oh-ih)/2", "-c:v", "libwebp_anim", "-threads", "1", "-quality", "45", "-loop", "0", "-fs", strconv.Itoa(maxOutput), webp)
+	if err := exec.CommandContext(ctx, "ffmpeg", videoArgs...).Run(); err != nil {
+		return Sticker{}, fmt.Errorf("encoding WebP: %w", err)
+	}
+	audioArgs := append(base, "-map", fmt.Sprintf("0:%d", audio), "-vn", "-c:a", "libopus", "-ac", "1", "-ar", "48000", "-b:a", "32k", "-fs", "100000", opus)
+	if err := exec.CommandContext(ctx, "ffmpeg", audioArgs...).Run(); err != nil {
+		return Sticker{}, fmt.Errorf("encoding Opus: %w", err)
+	}
+	w, err := readOutput(webp, maxOutput)
+	if err != nil {
+		return Sticker{}, err
+	}
+	a, err := readOutput(opus, 100000)
+	if err != nil {
+		return Sticker{}, err
+	}
+	return Sticker{WebP: w, Opus: a, Seconds: seconds, Cut: duration > MaxSeconds}, nil
+}
+
+func readOutput(path string, limit int64) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() == 0 || info.Size() >= limit {
+		return nil, errors.New("saída vazia ou acima do limite experimental")
+	}
+	return os.ReadFile(path)
+}

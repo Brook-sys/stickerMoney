@@ -1,0 +1,12 @@
+/data/
+/out/
+/bin/
+/stickermoney
+.env
+.env.*
+LOCAL.md
+graphify-out/
+*.db
+*.db-shm
+*.db-wal
+pair.png
