@@ -56,7 +56,10 @@ func ConvertMP4(ctx context.Context, input []byte) (Sticker, error) {
 	local := []string{"-protocol_whitelist", "file", "-enable_drefs", "0", "-f", demuxer}
 	args := append([]string{"-v", "error"}, local...)
 	args = append(args, "-show_entries", "format=duration:stream=index,codec_type,width,height:stream_disposition=attached_pic", "-of", "json", src)
-	raw, err := exec.CommandContext(ctx, "ffprobe", args...).Output()
+	probe := exec.CommandContext(ctx, "ffprobe", args...)
+	started := time.Now()
+	raw, err := probe.Output()
+	observe(ctx, probe, started)
 	if err != nil {
 		return Sticker{}, fmt.Errorf("%w: probe", ErrInput)
 	}
@@ -88,11 +91,11 @@ func ConvertMP4(ctx context.Context, input []byte) (Sticker, error) {
 	base = append(base, "-i", src, "-t", strconv.FormatFloat(seconds, 'f', 3, 64), "-map_metadata", "-1")
 	webp, opus := filepath.Join(dir, "video.webp"), filepath.Join(dir, "audio.ogg")
 	videoArgs := append(append([]string(nil), base...), "-map", fmt.Sprintf("0:%d", video), "-an", "-vf", "fps=10,scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=512:512:(ow-iw)/2:(oh-ih)/2", "-c:v", "libwebp_anim", "-threads", "1", "-quality", "45", "-loop", "0", "-fs", strconv.Itoa(maxOutput), webp)
-	if err := exec.CommandContext(ctx, "ffmpeg", videoArgs...).Run(); err != nil {
+	if err := runEncoder(ctx, videoArgs); err != nil {
 		return Sticker{}, fmt.Errorf("encoding WebP: %w", err)
 	}
 	audioArgs := append(base, "-map", fmt.Sprintf("0:%d", audio), "-vn", "-c:a", "libopus", "-ac", "1", "-ar", "48000", "-b:a", "32k", "-fs", "100000", opus)
-	if err := exec.CommandContext(ctx, "ffmpeg", audioArgs...).Run(); err != nil {
+	if err := runEncoder(ctx, audioArgs); err != nil {
 		return Sticker{}, fmt.Errorf("encoding Opus: %w", err)
 	}
 	w, err := readOutput(webp, maxOutput)
@@ -104,6 +107,14 @@ func ConvertMP4(ctx context.Context, input []byte) (Sticker, error) {
 		return Sticker{}, err
 	}
 	return Sticker{WebP: w, Opus: a, Seconds: seconds, Cut: duration > MaxSeconds}, nil
+}
+
+func runEncoder(ctx context.Context, args []string) error {
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	started := time.Now()
+	err := cmd.Run()
+	observe(ctx, cmd, started)
+	return err
 }
 
 func readOutput(path string, limit int64) ([]byte, error) {

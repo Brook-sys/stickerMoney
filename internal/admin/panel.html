@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}} · StickersMoney</title>
+<style>
+body{font:1rem/1.5 system-ui,sans-serif;max-width:74rem;margin:auto;padding:1rem;color:#14212b;background:#fff}a{color:#12569c}nav{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;border-bottom:1px solid #ccd;padding:.6rem 0}nav form{margin:0}label{display:block;margin:.6rem 0}input:not([type=checkbox]),select,button{font:inherit;max-width:100%;padding:.3rem}fieldset{margin:1rem 0;border:1px solid #ccd}dt{font-weight:600}dd{margin:0 0 .55rem}table{border-collapse:collapse}th,td{text-align:left;padding:.35rem .5rem;border:1px solid #ccd}section{margin-bottom:1.5rem}.scroll{overflow:auto}.warning{padding:.6rem;background:#fff3d4;color:#492900}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:0 1rem}
+</style></head>
+<body>
+{{if ne .Mode "login"}}<nav aria-label="Administração"><a href="/offers">Pacotes</a><a href="/metrics">Métricas</a><a href="/simulator">Simulador</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form></nav>{{end}}
+<main><h1>{{.Title}}</h1>{{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
+{{if eq .Mode "login"}}
+<form method="post" action="/login">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Usuário <input name="username" autocomplete="username" maxlength="100" required></label>
+<label>Senha <input type="password" name="password" autocomplete="current-password" maxlength="1024" required></label>
+<button>Entrar</button></form>
+{{else if eq .Mode "offers"}}
+<p>Vendas {{if .Paused}}pausadas{{else}}ativas{{end}}. A pausa não interrompe a conciliação de pagamentos.</p>
+<form method="post" action="/sales/preview"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="paused" value="{{if .Paused}}no{{else}}yes{{end}}">{{if .Paused}}Prévia: retomar vendas{{else}}Prévia: pausar vendas{{end}}</button></form>
+<p><a href="/offers/edit">Criar pacote</a></p>
+{{if .Offers}}<div class="scroll"><table><thead><tr><th>Pacote</th><th>Versão</th><th>Preço</th><th>Créditos</th><th>Ordem</th><th>Estado</th><th>Ação</th></tr></thead><tbody>
+{{range .Offers}}<tr><td>{{.Name}}</td><td>{{.Version}}</td><td>{{brl .PriceCents}}</td><td>{{.Credits}}</td><td>{{.SortOrder}}</td><td>{{if .Active}}Ativo{{else}}Inativo{{end}}</td><td><a href="/offers/edit?id={{.ID}}">Editar</a></td></tr>{{end}}
+</tbody></table></div>{{else}}<p>Nenhum pacote cadastrado.</p>{{end}}
+{{else if eq .Mode "edit"}}
+<form method="post" action="/offers/preview">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Offer.ID}}"><input type="hidden" name="version" value="{{.Offer.Version}}">
+<label>Nome <input name="name" required maxlength="80" value="{{.Offer.Name}}"></label>
+<label>Preço (centavos BRL) <input type="number" name="price" min="1" max="100000000" required value="{{if .Offer.PriceCents}}{{.Offer.PriceCents}}{{end}}"></label>
+<label>Créditos <input type="number" name="credits" min="1" max="1000000" required value="{{if .Offer.Credits}}{{.Offer.Credits}}{{end}}"></label>
+<label>Ordem de exibição <input type="number" name="sort" min="0" max="1000000" required value="{{.Offer.SortOrder}}"></label>
+<label><input type="checkbox" name="active" value="yes" {{if .Offer.Active}}checked{{end}}> Ativo</label>
+<button>Gerar prévia</button> <a href="/offers">Cancelar</a></form>
+{{else if eq .Mode "preview"}}
+<p>Revise antes de confirmar. A confirmação expira em cinco minutos ou ao gerar outra prévia nesta sessão.</p>
+{{with .OfferChange}}<p>Somente novas ofertas e pedidos serão afetados. Pedidos já emitidos mantêm seus dados.</p>
+<div class="grid"><section><h2>Antes</h2>{{with .Before}}{{template "offer" .}}{{else}}<p>Pacote novo.</p>{{end}}</section>
+<section><h2>Depois</h2>{{template "offer" .After}}</section></div>{{end}}
+{{with .SalesChange}}<p>Novas vendas: {{if .BeforePaused}}pausadas{{else}}ativas{{end}} → {{if .AfterPaused}}pausadas{{else}}ativas{{end}}.</p>{{end}}
+<form method="post" action="/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="preview" value="{{.PreviewID}}"><button>Confirmar alteração</button> <a href="/offers">Voltar aos pacotes</a></form>
+{{else if eq .Mode "metrics"}}
+<form method="get" action="/metrics">
+<label>Período <select name="period"><option value="today" {{if eq .Period "today"}}selected{{end}}>Hoje</option><option value="7" {{if eq .Period "7"}}selected{{end}}>Últimos 7 dias</option><option value="30" {{if eq .Period "30"}}selected{{end}}>Últimos 30 dias</option></select></label>
+<fieldset class="grid"><legend>Filtros de tentativas</legend>
+{{range .TelemetryFilters}}
+{{if eq .Label "Profile"}}<label>Perfil <input name="profile" value="{{.Value}}" maxlength="100"></label>{{end}}
+{{if eq .Label "Outcome"}}<label>Resultado <input name="outcome" value="{{.Value}}" maxlength="100"></label>{{end}}
+{{if eq .Label "Credit"}}<label>Origem do crédito <input name="credit" value="{{.Value}}" maxlength="100"></label>{{end}}
+{{if eq .Label "Min"}}<label>Duração mínima de saída (s) <input name="min_duration" type="number" min="0" max="86400" step="any" value="{{.Value}}"></label>{{end}}
+{{if eq .Label "Max"}}<label>Duração máxima de saída (s) <input name="max_duration" type="number" min="0" max="86400" step="any" value="{{.Value}}"></label>{{end}}
+{{end}}</fieldset><button>Aplicar filtros</button></form>
+<p>{{.Interval}}</p>
+<section><h2>Atividade comercial</h2>{{template "rows" .Business}}</section>
+<section><h2>Diagnóstico</h2><p>Fila, recursos, conexão e reservas abertas são observações atuais, não totais do período.</p>{{template "rows" .Operations}}</section>
+<section><h2>Telemetria de processamento</h2><p>Os dados de tentativas incluem falhas e repetições quando registradas. Pico de memória do conversor não equivale a GB-h de RAM.</p>{{template "rows" .Telemetry}}
+{{if .TelemetrySamples}}<p>O histograma usa cinco faixas de largura igual entre mínimo e máximo (ou uma faixa se todos os valores forem iguais).</p><div class="scroll"><table><thead><tr><th>Medição</th><th>N</th><th>Média</th><th>Máximo</th><th>p50</th><th>p95</th><th>Histograma</th></tr></thead><tbody>{{range .TelemetrySamples}}<tr><td>{{.Label}}</td><td>{{.Samples}}</td><td>{{.Mean}}</td><td>{{.Maximum}}</td><td>{{.P50}}</td><td>{{.P95}}</td><td>{{.Histogram}}</td></tr>{{end}}</tbody></table></div>{{end}}
+{{if .Trend}}<h3>Tendência diária na amostra</h3>{{template "rows" .Trend}}{{end}}</section>
+{{else if eq .Mode "simulator"}}
+<p>A simulação não altera pacotes nem pedidos. Os dois cenários pressupõem uso integral dos créditos. Campo em branco significa custo ou medição desconhecida; use zero somente quando confirmado.</p>
+<p>No cenário médio, divida os recursos de todas as tentativas pagas, inclusive falhas e retries, pelas entregas pagas no período. No alto, informe premissas de estresse; um p95 por recurso não é p95 de custo. Não use o pico de RAM como GB-h. Informe a gratuidade da coorte separadamente, incluindo quem nunca comprou e sem repetir custos já rateados.</p>
+<form method="post" action="/simulator"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Modelo de processamento <select name="model"><option value="cpu_ram" {{if eq .SimModel "cpu_ram"}}selected{{end}}>CPU e RAM</option><option value="worker" {{if eq .SimModel "worker"}}selected{{end}}>Worker ativo</option><option value="fixed" {{if eq .SimModel "fixed"}}selected{{end}}>Hospedagem fixa</option></select></label>
+<label>Definição/janela da coorte de gratuidades <input name="cohort" maxlength="200" value="{{.CohortLabel}}"></label>
+<fieldset class="grid"><legend>Premissas em BRL</legend>{{range .SimFields}}<label>{{.Label}} <input name="{{.Name}}" inputmode="decimal" maxlength="32" value="{{.Value}}" {{if or (eq .Name "price") (eq .Name "credits")}}required{{end}}></label>{{end}}</fieldset>
+<button>Calcular simulação</button></form>
+{{with .Simulation}}<h2>Projeção para uso integral</h2><p>Estimativa em BRL, sem regras de arredondamento do gateway: taxa = maior valor entre piso e percentual + fixo. Totais parciais não são lucro líquido.</p>
+<div class="grid">{{range .Scenarios}}<section><h3>{{.Name}}</h3>
+{{if .MissingVariable}}<p class="warning">Custos variáveis não estimados:</p><ul>{{range .MissingVariable}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .MissingFixed}}<p class="warning">Rateio incompleto:</p><ul>{{range .MissingFixed}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<dl><dt>Receita bruta</dt><dd>{{amount .GrossBRL}}</dd><dt>Gateway estimado</dt><dd>{{amount .GatewayBRL}}</dd>
+<dt>Custo direto estimado por entrega</dt><dd>{{amount .DirectPerDeliveryBRL}}</dd><dt>Conversões para todos os créditos</dt><dd>{{amount .ConversionBRL}}</dd><dt>Gratuidades atribuídas por compra</dt><dd>{{amount .FreeBRL}}</dd><dt>Trabalho humano por compra</dt><dd>{{amount .SupportBRL}}</dd><dt>Reembolsos estimados</dt><dd>{{amount .RefundBRL}}</dd><dt>Tributos estimados</dt><dd>{{amount .TaxBRL}}</dd><dt>Rateio por compra</dt><dd>{{amount .FixedAllocationBRL}}</dd>
+<dt>Margem de contribuição antes de fixos{{if .MissingVariable}} (parcial){{end}}</dt><dd>{{amount .ContributionBRL}}</dd>
+<dt>Resultado por compra após rateio{{if or .MissingVariable .MissingFixed}} (parcial){{end}}</dt><dd>{{amount .AfterAllocationBRL}}</dd>
+<dt>Preço de equilíbrio</dt><dd>{{with .BreakEvenCents}}{{brl .}}{{else}}Sem estimativa ou inviável{{end}}</dd><dt>Preço para margem-alvo</dt><dd>{{with .TargetPriceCents}}{{brl .}}{{else}}Sem estimativa ou inviável{{end}}</dd></dl></section>{{end}}</div>{{end}}
+{{end}}
+</main></body></html>
+{{define "offer"}}<dl><dt>Nome</dt><dd>{{.Name}}</dd><dt>Preço</dt><dd>{{brl .PriceCents}}</dd><dt>Créditos</dt><dd>{{.Credits}}</dd><dt>Ordem</dt><dd>{{.SortOrder}}</dd><dt>Estado</dt><dd>{{if .Active}}Ativo{{else}}Inativo{{end}}</dd></dl>{{end}}
+{{define "rows"}}<dl class="grid">{{range .}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>{{end}}
+EOF
