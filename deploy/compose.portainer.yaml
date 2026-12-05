@@ -1,0 +1,18 @@
+services:
+  stickermoney:
+    image: ghcr.io/brook-sys/stickermoney:experimental
+    restart: unless-stopped
+    env_file: stack.env
+    ports: ['${STICKER_PANEL_BIND:-127.0.0.1}:18081:8081']
+    volumes: [data:/app/data]
+
+  hookdeck:
+    image: hookdeck/hookdeck-cli:v3.2.0@sha256:e41208f3fca1427c875b6ee35f2249bbbc8308a80612950375735657972f6d2b
+    restart: unless-stopped
+    scale: ${HOOKDECK_REPLICAS:-0}
+    environment:
+      HOOKDECK_API_KEY: ${HOOKDECK_API_KEY:-}
+    command: [listen, 'http://stickermoney:8080', stickermoney-mp-test, stickermoney-mp-test-cli, --path, /webhook/pix, --output, quiet, --no-healthcheck]
+
+volumes:
+  data:

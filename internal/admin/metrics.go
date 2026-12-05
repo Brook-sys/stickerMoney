@@ -20,6 +20,7 @@ type distribution struct {
 }
 
 type pageData struct {
+	PrivateHTTP                 bool
 	PaymentMode                 string
 	BrandingEnabled             bool
 	Branding                    BrandingSettings

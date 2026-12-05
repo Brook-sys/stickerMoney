@@ -53,6 +53,22 @@ func TestConfigKeepsLivePaymentsOptIn(t *testing.T) {
 		t.Fatal("live checkout exposed to public chats")
 	}
 }
+func TestPanelCanRunWithoutLoginSettings(t *testing.T) {
+	env := map[string]string{
+		"STICKER_ALLOWED_CHATS":      "12345@lid",
+		"STICKER_ADMIN_PRIVATE_HTTP": "1",
+	}
+	getenv := func(key string) string { return env[key] }
+	if c, err := config(t.TempDir(), getenv); err != nil || !c.adminPrivate || c.adminAddr == "" {
+		t.Fatalf("private HTTP mode not enabled: %v", err)
+	}
+	delete(env, "STICKER_ADMIN_PRIVATE_HTTP")
+	env["STICKER_ADMIN_ADDR"] = "0.0.0.0:8081"
+	if _, err := config(t.TempDir(), getenv); err == nil {
+		t.Fatal("enabled an unauthenticated panel without explicit opt-in")
+	}
+}
+
 func TestMercadoPagoTestIsIsolated(t *testing.T) {
 	env := map[string]string{
 		"STICKER_PAYMENT": "mercadopago_test", "STICKER_ALLOWED_CHATS": "12345@lid",

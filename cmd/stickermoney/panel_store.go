@@ -17,7 +17,7 @@ import (
 )
 
 func makePanel(cfg settings, p panelStore) (*admin.Handler, error) {
-	return admin.New(admin.Config{Username: "admin", Password: cfg.adminPassword, Origin: cfg.adminOrigin, BehindTLSProxy: true, PaymentMode: cfg.provider}, p)
+	return admin.New(admin.Config{Username: "admin", Password: cfg.adminPassword, Origin: cfg.adminOrigin, BehindTLSProxy: true, PrivateHTTP: cfg.adminPrivate, PaymentMode: cfg.provider}, p)
 }
 
 // runPanel previews the isolated simulated database without a WhatsApp session.

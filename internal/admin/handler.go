@@ -10,7 +10,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"html/template"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -24,6 +26,7 @@ var panelHTML string
 const (
 	sessionCookie = "__Host-stickermoney-admin"
 	loginCookie   = "__Host-stickermoney-login"
+	privateCookie = "stickermoney-private"
 	maxSessions   = 128
 	maxLoginTries = 10
 	maxOfferRows  = 200
@@ -63,10 +66,10 @@ type Handler struct {
 // TLS terminator, non-TLS requests are rejected, not upgraded.
 func New(config Config, store Store) (*Handler, error) {
 	origin, err := url.Parse(config.Origin)
-	if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" || origin.Opaque != "" || origin.String() != config.Origin || strings.Contains(config.Origin, "#") {
+	if !config.PrivateHTTP && (err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" || origin.Opaque != "" || origin.String() != config.Origin || strings.Contains(config.Origin, "#")) {
 		return nil, errors.New("admin: expected an explicit HTTPS origin without a trailing slash")
 	}
-	if config.Username == "" || len(config.Username) > 100 || strings.TrimSpace(config.Username) != config.Username || strings.ContainsFunc(config.Username, unicode.IsControl) || len(config.Password) < 16 || len(config.Password) > 1024 || strings.TrimSpace(config.Password) == "" || config.Password == config.Username {
+	if !config.PrivateHTTP && (config.Username == "" || len(config.Username) > 100 || strings.TrimSpace(config.Username) != config.Username || strings.ContainsFunc(config.Username, unicode.IsControl) || len(config.Password) < 16 || len(config.Password) > 1024 || strings.TrimSpace(config.Password) == "" || config.Password == config.Username) {
 		return nil, errors.New("admin: invalid username or password (password must be 16–1024 bytes)")
 	}
 	if store == nil {
@@ -104,11 +107,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if (!h.config.BehindTLSProxy && r.TLS == nil) || !strings.EqualFold(r.Host, h.origin.Host) {
+	if h.config.PrivateHTTP && !privateHTTPHost(r.Host) {
+		http.Error(w, "Use o IP privado ou localhost para abrir o painel.", http.StatusMisdirectedRequest)
+		return
+	}
+	if !h.config.PrivateHTTP && ((!h.config.BehindTLSProxy && r.TLS == nil) || !strings.EqualFold(r.Host, h.origin.Host)) {
 		http.Error(w, "Acesso administrativo indisponível neste endereço.", http.StatusMisdirectedRequest)
 		return
 	}
-	w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+	if !h.config.PrivateHTTP {
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "Método não permitido.", http.StatusMethodNotAllowed)
@@ -119,7 +128,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key, csrf, ok := h.currentSession(r)
-	if r.URL.Path == "/login" {
+	if h.config.PrivateHTTP && !ok && r.Method == http.MethodGet {
+		key, csrf, ok = h.openPrivateSession(w)
+		if !ok {
+			unavailable(w)
+			return
+		}
+	}
+	if !h.config.PrivateHTTP && r.URL.Path == "/login" {
 		if ok {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
@@ -149,6 +165,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(ctx)
 	switch r.Method + " " + r.URL.Path {
 	case "POST /logout":
+		if h.config.PrivateHTTP {
+			http.NotFound(w, r)
+			return
+		}
 		h.mu.Lock()
 		delete(h.sessions, key)
 		h.mu.Unlock()
@@ -175,11 +195,31 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Restrict browser hostnames in this mode to prevent DNS rebinding. This is
+// not network access control; the operator must still use a private bind.
+func privateHTTPHost(host string) bool {
+	if value, _, err := net.SplitHostPort(host); err == nil {
+		host = value
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsPrivate() || netip.PrefixFrom(netip.AddrFrom4([4]byte{100, 64, 0, 0}), 10).Contains(ip)
+}
+
 func (h *Handler) validOrigin(r *http.Request) bool {
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		return false
 	}
 	values := r.Header.Values("Origin")
+	if h.config.PrivateHTTP {
+		return len(values) == 1 && strings.EqualFold(values[0], "http://"+r.Host)
+	}
 	return len(values) == 0 || (len(values) == 1 && strings.EqualFold(values[0], h.origin.Scheme+"://"+h.origin.Host))
 }
 
@@ -224,7 +264,11 @@ func setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 }
 
 func (h *Handler) currentSession(r *http.Request) (key, csrf string, ok bool) {
-	cookie, err := r.Cookie(sessionCookie)
+	name := sessionCookie
+	if h.config.PrivateHTTP {
+		name = privateCookie
+	}
+	cookie, err := r.Cookie(name)
 	if err != nil || len(cookie.Value) != 43 {
 		return "", "", false
 	}
@@ -272,33 +316,46 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		h.loginPage(w, http.StatusUnauthorized, "Credenciais inválidas.")
 		return
 	}
-	key, err := token()
-	if err != nil {
+	key, _, ok := h.newSession()
+	if !ok {
 		unavailable(w)
 		return
+	}
+	setCookie(w, loginCookie, "", -1)
+	setCookie(w, sessionCookie, key, int(h.config.SessionTTL/time.Second))
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (h *Handler) openPrivateSession(w http.ResponseWriter) (key, csrf string, ok bool) {
+	key, csrf, ok = h.newSession()
+	if ok {
+		http.SetCookie(w, &http.Cookie{Name: privateCookie, Value: key, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(h.config.SessionTTL / time.Second)})
+	}
+	return
+}
+
+func (h *Handler) newSession() (string, string, bool) {
+	key, err := token()
+	if err != nil {
+		return "", "", false
 	}
 	csrf, err := token()
 	if err != nil {
-		unavailable(w)
-		return
+		return "", "", false
 	}
 	h.mu.Lock()
-	now = h.now()
+	defer h.mu.Unlock()
+	now := h.now()
 	for id, s := range h.sessions {
 		if !now.Before(s.expires) {
 			delete(h.sessions, id)
 		}
 	}
 	if len(h.sessions) >= maxSessions {
-		h.mu.Unlock()
-		unavailable(w)
-		return
+		return "", "", false
 	}
 	h.sessions[key] = &session{csrf: csrf, expires: now.Add(h.config.SessionTTL)}
-	h.mu.Unlock()
-	setCookie(w, loginCookie, "", -1)
-	setCookie(w, sessionCookie, key, int(h.config.SessionTTL/time.Second))
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	return key, csrf, true
 }
 
 func (h *Handler) loginPage(w http.ResponseWriter, status int, message string) {
@@ -316,6 +373,7 @@ func unavailable(w http.ResponseWriter) {
 }
 
 func (h *Handler) render(w http.ResponseWriter, status int, data pageData) {
+	data.PrivateHTTP = h.config.PrivateHTTP
 	data.PaymentMode = paymentModeLabel(h.config.PaymentMode)
 	_, data.BrandingEnabled = h.store.(BrandingStore)
 	var buf bytes.Buffer

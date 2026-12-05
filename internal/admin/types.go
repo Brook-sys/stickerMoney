@@ -16,6 +16,7 @@ type Config struct {
 	// BehindTLSProxy allows plain HTTP from a trusted TLS terminator. The proxy
 	// must preserve Host, block plain HTTP ingress, and exclusively reach this listener.
 	BehindTLSProxy bool
+	PrivateHTTP    bool           // No login; bind exclusively to a trusted private network or loopback.
 	PaymentMode    string         // Display only; never controls payments.
 	Location       *time.Location // Defaults to UTC.
 	SessionTTL     time.Duration  // Defaults to 30 minutes; maximum 24 hours.

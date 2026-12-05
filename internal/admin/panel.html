@@ -5,7 +5,7 @@
 body{font:1rem/1.5 system-ui,sans-serif;max-width:74rem;margin:auto;padding:1rem;color:#14212b;background:#fff}a{color:#12569c}nav{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;border-bottom:1px solid #ccd;padding:.6rem 0}nav form{margin:0}label{display:block;margin:.6rem 0}input:not([type=checkbox]),select,button{font:inherit;max-width:100%;padding:.3rem}fieldset{margin:1rem 0;border:1px solid #ccd}dt{font-weight:600}dd{margin:0 0 .55rem}table{border-collapse:collapse}th,td{text-align:left;padding:.35rem .5rem;border:1px solid #ccd}section{margin-bottom:1.5rem}.scroll{overflow:auto}.warning{padding:.6rem;background:#fff3d4;color:#492900}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:0 1rem}
 </style></head>
 <body>
-{{if ne .Mode "login"}}<nav aria-label="Administração"><a href="/offers">Pacotes</a>{{if .BrandingEnabled}}<a href="/branding">Marca das figurinhas</a>{{end}}<a href="/metrics">Métricas</a><a href="/simulator">Simulador</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form></nav>{{end}}
+{{if ne .Mode "login"}}<nav aria-label="Administração"><a href="/offers">Pacotes</a>{{if .BrandingEnabled}}<a href="/branding">Marca das figurinhas</a>{{end}}<a href="/metrics">Métricas</a><a href="/simulator">Simulador</a>{{if not .PrivateHTTP}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form>{{end}}</nav>{{end}}
 <main><h1>{{.Title}}</h1>{{if ne .Mode "login"}}<p class="warning"><strong>Modo de pagamento:</strong> {{.PaymentMode}}</p>{{end}}{{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
 {{if eq .Mode "login"}}
 <form method="post" action="/login">

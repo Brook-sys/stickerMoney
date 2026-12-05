@@ -41,7 +41,17 @@ Depois de parear, envie `ajuda`, `saldo`, `comprar` e um vídeo próprio com som
 
 Cada vídeo é admitido individualmente. Em chegadas próximas, o bot resume até 30 mensagens por janela de 350 ms, por sequência contígua de vídeos do mesmo chat. As posições do resumo são relativas àquele grupo, não a um álbum oficial do WhatsApp. Vídeos rejeitados por saldo ou capacidade não são baixados. A fila limita a 120 jobs ativos e 512 MiB de mídia declarada (não de memória); cada chat tem apenas um job processando ao mesmo tempo. O consumidor de entrada usa um buffer de 128 mensagens e pode perder entradas acima desse limite ou antes da confirmação de admissão. Não trate silêncio como adesão à fila.
 
-## Painel privado
+## Portainer: configuração simples
+
+Use [`deploy/compose.portainer.yaml`](../deploy/compose.portainer.yaml) no editor da stack. Para uma atualização, preserve o volume, `STICKER_STATE_DIR` e `STICKER_ALLOWED_CHATS` da instalação. Configure em **Stacks → Editor → Environment variables**, não na tela de tokens da API do Portainer:
+
+- **Painel sem login:** `STICKER_ADMIN_PRIVATE_HTTP=1`. Abra `http://localhost:18081` no host. Para outro aparelho, defina `STICKER_PANEL_BIND` com o IP privado do host e abra `http://IP-PRIVADO:18081`. Nunca use `0.0.0.0` no bind do **host** para esse modo. Qualquer pessoa que consiga chegar ao painel pode alterar configurações; use só uma rede confiável.
+- **Bot sem cobrança:** `STICKER_PAYMENT=fake`, `STICKER_ENABLE_REAL_PAYMENTS=0`, `STICKER_ACCEPT_PUBLIC=0` e `HOOKDECK_REPLICAS=0`.
+- **Mercado Pago de teste:** configure `STICKER_MP_TOKEN`, `STICKER_MP_WEBHOOK_SECRET` e `HOOKDECK_API_KEY` diretamente como variáveis da stack. Configure também `STICKER_MP_COLLECTOR_ID`, `STICKER_MP_WEBHOOK_URL` e `STICKER_WEBHOOK_ADDR=0.0.0.0:8080`. Com a origem e conexão prontas, use `STICKER_PAYMENT=mercadopago_test` e `HOOKDECK_REPLICAS=1`. Não mantenha as variantes `*_FILE` preenchidas ao mesmo tempo que as chaves diretas.
+
+Variáveis de ambiente não são um cofre: quem tem acesso administrativo ao Portainer ou Docker pode ler seus valores. Não exporte os valores para o Git. Mantenha as credenciais e a seleção do ambiente fora do painel; use o painel para marca, pacotes, preços, créditos e pausa nas vendas. O modo de pagamento seleciona um banco diferente: alterações em `fake` não migram para o banco de teste.
+
+## Painel privado com login (opcional)
 
 Configure `STICKER_ADMIN_ADDR`, `STICKER_ADMIN_ORIGIN` (origem HTTPS exata) e `STICKER_ADMIN_PASSWORD_FILE` (arquivo privado montado no container; alternativa: `STICKER_ADMIN_PASSWORD`). Usuário: `admin`. Use senha aleatória, de pelo menos 16 caracteres. O processo não termina TLS: use um proxy privado que preserve `Host`, permita tráfego apenas na rede administrativa e seja o único caminho até o listener. Não mapeie o listener administrativo para a internet. Não sirva webhook e painel pelo mesmo endereço interno. No painel, **Marca das figurinhas** permite editar nome do pacote, autor e texto visível com prévia de antes/depois e confirmação. As configurações valem a partir da próxima conversão e são independentes em cada banco. A exibição de pacote e autor depende do cliente WhatsApp; teste o texto visível, o áudio, os favoritos e o encaminhamento no celular.
 

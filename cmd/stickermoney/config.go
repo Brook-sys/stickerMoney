@@ -20,6 +20,7 @@ type settings struct {
 	adminAddr, adminPassword, adminOrigin                        string
 	webhookAddr, provider, mpToken, mpSecret, mpURL, mpCollector string
 	workers                                                      int
+	adminPrivate                                                 bool
 }
 
 func config(state string, getenv func(string) string) (settings, error) {
@@ -43,8 +44,12 @@ func config(state string, getenv func(string) string) (settings, error) {
 		}
 		c.workers = n
 	}
+	c.adminPrivate = getenv("STICKER_ADMIN_PRIVATE_HTTP") == "1"
+	if c.adminPrivate && c.adminAddr == "" {
+		c.adminAddr = "0.0.0.0:8081"
+	}
 	var err error
-	if c.adminAddr != "" {
+	if c.adminAddr != "" && !c.adminPrivate {
 		c.adminOrigin = getenv("STICKER_ADMIN_ORIGIN")
 		if c.adminOrigin == "" {
 			return c, errors.New("configure STICKER_ADMIN_ORIGIN com a origem HTTPS do painel")

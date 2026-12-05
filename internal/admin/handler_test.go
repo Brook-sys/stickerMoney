@@ -125,6 +125,46 @@ func signIn(t *testing.T, h *Handler) (*http.Cookie, string) {
 	return session, field(t, request(h, "GET", "/offers", nil, session, ""), "csrf")
 }
 
+func TestPrivateHTTPNoLoginKeepsFormProtection(t *testing.T) {
+	s := &fakeStore{}
+	h, err := New(Config{PrivateHTTP: true, Username: "admin"}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := "http://localhost:18081"
+	send := func(method, path string, form url.Values, cookie *http.Cookie, requestOrigin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, origin+path, strings.NewReader(form.Encode()))
+		r.Header.Set("Origin", requestOrigin)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	expect(t, request(h, "GET", "/", nil, nil, ""), 421)
+	page := send("GET", "/", nil, nil, "")
+	expect(t, page, 200)
+	cookies := page.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Secure || !cookies[0].HttpOnly || page.Header().Get("Strict-Transport-Security") != "" {
+		t.Fatal("unexpected private HTTP response")
+	}
+	form := url.Values{"csrf": {field(t, page, "csrf")}}
+	expect(t, send("POST", "/confirm", form, cookies[0], "http://other.example.test"), 403)
+	expect(t, send("POST", "/confirm", form, cookies[0], ""), 403)
+	expect(t, send("POST", "/confirm", form, nil, origin), 401)
+	expect(t, send("POST", "/confirm", url.Values{}, cookies[0], origin), 403)
+	form.Set("paused", "yes")
+	preview := send("POST", "/sales/preview", form, cookies[0], origin)
+	expect(t, preview, 200)
+	form.Set("preview", field(t, preview, "preview"))
+	expect(t, send("POST", "/confirm", form, cookies[0], origin), 303)
+	if !s.paused {
+		t.Fatal("panel failed to pause sales")
+	}
+}
+
 func TestPrivateAuthenticationAndCSRF(t *testing.T) {
 	s := &fakeStore{}
 	h := newTestHandler(t, s)
