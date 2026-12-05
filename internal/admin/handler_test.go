@@ -146,6 +146,9 @@ func TestPrivateHTTPNoLoginKeepsFormProtection(t *testing.T) {
 	expect(t, request(h, "GET", "/", nil, nil, ""), 421)
 	page := send("GET", "/", nil, nil, "")
 	expect(t, page, 200)
+	if page.Header().Get("Referrer-Policy") != "same-origin" {
+		t.Fatal("native form POSTs must retain their same-origin Origin header")
+	}
 	cookies := page.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].Secure || !cookies[0].HttpOnly || page.Header().Get("Strict-Transport-Security") != "" {
 		t.Fatal("unexpected private HTTP response")

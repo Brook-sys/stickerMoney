@@ -106,7 +106,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	// no-referrer makes browsers send Origin: null on native form POSTs.
+	// Keep the origin for our own forms without sending referrer data elsewhere.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	if h.config.PrivateHTTP && !privateHTTPHost(r.Host) {
 		http.Error(w, "Use o IP privado ou localhost para abrir o painel.", http.StatusMisdirectedRequest)
 		return
