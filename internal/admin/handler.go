@@ -36,10 +36,11 @@ type session struct {
 }
 
 type preview struct {
-	id      string
-	expires time.Time
-	offer   *OfferChange
-	sales   *SalesChange
+	id       string
+	expires  time.Time
+	offer    *OfferChange
+	sales    *SalesChange
+	branding *BrandingChange
 }
 
 // Handler handles the root of a dedicated private HTTPS origin. Sessions and
@@ -161,6 +162,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.previewOffer(w, r, key, csrf)
 	case "POST /sales/preview":
 		h.previewSales(w, r, key, csrf)
+	case "GET /branding", "POST /branding/preview":
+		h.branding(w, r, key, csrf)
 	case "POST /confirm":
 		h.confirm(w, r, key, csrf)
 	case "GET /metrics":
@@ -313,6 +316,8 @@ func unavailable(w http.ResponseWriter) {
 }
 
 func (h *Handler) render(w http.ResponseWriter, status int, data pageData) {
+	data.PaymentMode = paymentModeLabel(h.config.PaymentMode)
+	_, data.BrandingEnabled = h.store.(BrandingStore)
 	var buf bytes.Buffer
 	if err := h.page.Execute(&buf, data); err != nil {
 		unavailable(w)

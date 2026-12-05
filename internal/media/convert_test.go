@@ -77,6 +77,9 @@ func TestConversion(t *testing.T) {
 			if frames < 2 || !bytes.HasPrefix(got.Opus, []byte("OggS")) || !bytes.Contains(got.Opus, []byte("OpusHead")) {
 				t.Fatal("expected animation and Opus")
 			}
+			if tc.name == "short" {
+				t.Run("branding", func(t *testing.T) { checkStickerBranding(t, data, got) })
+			}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 			if _, err := ConvertMP4(ctx, data); err == nil {

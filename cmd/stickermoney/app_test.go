@@ -154,6 +154,30 @@ func TestReversalBeforeApprovalDoesNotGrant(t *testing.T) {
 	}
 }
 
+func TestSandboxWebhookPendingDoesNotCredit(t *testing.T) {
+	db := testDB(t)
+	_, err := db.CreateOrder(t.Context(), store.NewOrder{ID: "sandbox-order", Bot: "one", Chat: "two", OfferID: "dez", OfferVersion: 1, Provider: payment.ProviderMercadoPagoTest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := &fakeWebhook{snap: payment.Payment{ID: "123", ExternalReference: "sandbox-order", Status: payment.StatusPending, CollectorID: "42", AmountCents: 300, Currency: "BRL"}}
+	c := commerce{db: db, provider: payment.ProviderMercadoPagoTest, collector: "42", gateway: gw, slots: make(chan struct{}, 1)}
+	for _, step := range []struct {
+		status  string
+		credits int
+	}{
+		{payment.StatusPending, 0}, {payment.StatusApproved, 10}, {payment.StatusApproved, 10},
+	} {
+		gw.snap.Status = step.status
+		w := httptest.NewRecorder()
+		c.webhook(w, httptest.NewRequest(http.MethodPost, "/webhook/pix", nil))
+		b, err := db.Balance(t.Context(), "one", "two")
+		if w.Code != http.StatusOK || err != nil || b.Paid != step.credits {
+			t.Fatalf("status=%s code=%d credits=%d err=%v", step.status, w.Code, b.Paid, err)
+		}
+	}
+}
+
 func TestWebhookChecksAuthoritativeData(t *testing.T) {
 	db := testDB(t)
 	_, err := db.CreateOrder(t.Context(), store.NewOrder{ID: "test-order", Bot: "one", Chat: "two", OfferID: "dez", OfferVersion: 1, Provider: payment.ProviderMercadoPago})

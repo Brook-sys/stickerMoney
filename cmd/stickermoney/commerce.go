@@ -27,8 +27,8 @@ type commerce struct {
 
 func newCommerce(cfg settings, db *store.Store) (*commerce, error) {
 	c := &commerce{db: db, provider: cfg.provider, collector: cfg.mpCollector, slots: make(chan struct{}, 4)}
-	if cfg.provider == payment.ProviderMercadoPago {
-		gw, err := payment.NewMercadoPago(payment.MercadoPagoConfig{AccessToken: cfg.mpToken, WebhookSecret: cfg.mpSecret, NotificationURL: cfg.mpURL})
+	if isMercadoPago(cfg.provider) {
+		gw, err := payment.NewMercadoPago(payment.MercadoPagoConfig{AccessToken: cfg.mpToken, WebhookSecret: cfg.mpSecret, NotificationURL: cfg.mpURL, Sandbox: cfg.provider == payment.ProviderMercadoPagoTest})
 		if err != nil {
 			return nil, err
 		}
@@ -36,6 +36,10 @@ func newCommerce(cfg settings, db *store.Store) (*commerce, error) {
 	}
 	return c, nil
 }
+func isMercadoPago(provider string) bool {
+	return provider == payment.ProviderMercadoPago || provider == payment.ProviderMercadoPagoTest
+}
+
 func (c *commerce) Buy(ctx context.Context, k bot.Key, selection string) (string, error) {
 	if c.provider == "off" {
 		return "Compras ainda não estão disponíveis. Use saldo para consultar seus créditos.", nil
@@ -72,6 +76,8 @@ func (c *commerce) Buy(ctx context.Context, k bot.Key, selection string) (string
 		lines := []string{"Pacotes de créditos:"}
 		if c.provider == payment.ProviderFake {
 			lines[0] = "Simulação — nenhum dinheiro será movimentado."
+		} else if c.provider == payment.ProviderMercadoPagoTest {
+			lines[0] = "Mercado Pago — ambiente de teste. Use somente uma conta de comprador de teste."
 		}
 		for _, o := range offers {
 			lines = append(lines, fmt.Sprintf("comprar %s:%d — %s: %d créditos por %s", o.ID, o.Version, o.Name, o.Credits, brl(o.PriceCents)))
@@ -110,6 +116,9 @@ func (c *commerce) Buy(ctx context.Context, k bot.Key, selection string) (string
 	if err != nil {
 		return "Não consegui confirmar o link de pagamento. Se você recebeu um link antes, não pague duas vezes. Procure o suporte em caso de dúvida.", nil
 	}
+	if c.provider == payment.ProviderMercadoPagoTest {
+		return fmt.Sprintf("Checkout de teste: %d créditos de teste por %s. Use somente uma conta de comprador de teste; não pague com dinheiro real.\n%s", order.Credits, brl(order.PriceCents), checkout.URL), nil
+	}
 	return fmt.Sprintf("Pedido de %d créditos por %s. Para pagar, abra o checkout oficial do Mercado Pago e selecione Pix se estiver disponível. Os créditos só entram após confirmação.\n%s", order.Credits, brl(order.PriceCents), checkout.URL), nil
 }
 func brl(c int64) string { return fmt.Sprintf("R$ %d,%02d", c/100, c%100) }
@@ -127,7 +136,7 @@ func (c *commerce) apply(ctx context.Context, p payment.Payment) error {
 	if err != nil {
 		return err
 	}
-	if (c.provider == payment.ProviderMercadoPago && (c.collector == "" || p.CollectorID != c.collector)) || p.ID == "" || o.Provider != c.provider || p.AmountCents != o.PriceCents || p.Currency != o.Currency {
+	if (isMercadoPago(c.provider) && (c.collector == "" || p.CollectorID != c.collector)) || p.ID == "" || o.Provider != c.provider || p.AmountCents != o.PriceCents || p.Currency != o.Currency {
 		return store.ErrPaymentMismatch
 	}
 	change := store.Payment{OrderID: o.ID, Provider: o.Provider, ProviderRef: p.ID, Currency: p.Currency, AmountCents: p.AmountCents}
@@ -150,7 +159,7 @@ func reconcilePayment(ctx context.Context, state, id string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.provider != payment.ProviderMercadoPago {
+	if !isMercadoPago(cfg.provider) {
 		return errors.New("reconciliação requer configuração do Mercado Pago")
 	}
 	unlock, err := lockState(state)
@@ -179,6 +188,12 @@ func reconcilePayment(ctx context.Context, state, id string) error {
 }
 
 func (c *commerce) webhook(w http.ResponseWriter, r *http.Request) {
+	// Report stages only; never log provider payloads, IDs or signatures.
+	testLog := func(stage string) {
+		if c.provider == payment.ProviderMercadoPagoTest {
+			fmt.Println("webhook Mercado Pago teste:", stage)
+		}
+	}
 	id, err := c.gateway.NotificationID(r)
 	if errors.Is(err, payment.ErrUnsupportedTopic) {
 		w.WriteHeader(http.StatusOK)
@@ -197,8 +212,12 @@ func (c *commerce) webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := c.gateway.FetchPayment(r.Context(), id)
 	if err != nil {
+		testLog("notificação assinada, mas a consulta não confirmou um pagamento de teste")
 		http.Error(w, "tente mais tarde", http.StatusServiceUnavailable)
 		return
+	}
+	if p.Status == payment.StatusPending {
+		testLog("pagamento pendente; nenhum crédito concedido")
 	}
 	if err := c.apply(r.Context(), p); err != nil {
 		if errors.Is(err, store.ErrNotFound) {

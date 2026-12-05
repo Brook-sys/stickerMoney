@@ -1,0 +1,11 @@
+# Apply to the existing service. Run the HTTPS proxy on the Docker host.
+services:
+  stickermoney:
+    environment:
+      STICKER_ADMIN_ADDR: 0.0.0.0:8081
+      STICKER_ADMIN_ORIGIN: ${STICKER_PRIVATE_ADMIN_ORIGIN:?Configure a origem HTTPS privada}
+      STICKER_ADMIN_PASSWORD_FILE: /run/secrets/sticker_admin_password
+    ports:
+      - '127.0.0.1:18081:8081'
+    volumes:
+      - ${STICKER_ADMIN_PASSWORD_PATH:?Configure o caminho privado da senha}:/run/secrets/sticker_admin_password:ro

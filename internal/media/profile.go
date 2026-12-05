@@ -8,10 +8,10 @@ import (
 )
 
 // FFmpeg is the default replaceable converter, not part of WhatsApp transport.
-type FFmpeg struct{}
+type FFmpeg struct{ Branding Branding }
 
-func (FFmpeg) Convert(ctx context.Context, video []byte) (Sticker, error) {
-	return ConvertMP4(ctx, video)
+func (f FFmpeg) Convert(ctx context.Context, video []byte) (Sticker, error) {
+	return convertMP4(ctx, video, f.Branding)
 }
 
 type Usage struct {

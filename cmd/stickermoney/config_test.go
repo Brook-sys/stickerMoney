@@ -34,6 +34,27 @@ func TestConfigKeepsLivePaymentsOptIn(t *testing.T) {
 		t.Fatal("live checkout exposed to public chats")
 	}
 }
+func TestMercadoPagoTestIsIsolated(t *testing.T) {
+	env := map[string]string{
+		"STICKER_PAYMENT": "mercadopago_test", "STICKER_ALLOWED_CHATS": "12345@lid",
+		"STICKER_MP_TOKEN": "fixture", "STICKER_MP_WEBHOOK_SECRET": "fixture",
+		"STICKER_MP_WEBHOOK_URL": "https://webhook.example.test/webhook/pix",
+		"STICKER_WEBHOOK_ADDR":   "localhost:8081", "STICKER_MP_COLLECTOR_ID": "123",
+	}
+	read := func(k string) string { return env[k] }
+	c, err := config(t.TempDir(), read)
+	if err != nil || databaseName(c.provider) == databaseName("mercadopago") || databaseName(c.provider) == databaseName("fake") {
+		t.Fatalf("test environment not isolated: %v", err)
+	}
+	for _, key := range []string{"STICKER_ACCEPT_PUBLIC", "STICKER_ENABLE_REAL_PAYMENTS"} {
+		env[key] = "1"
+		if _, err := config(t.TempDir(), read); err == nil {
+			t.Fatalf("accepted unsafe %s", key)
+		}
+		delete(env, key)
+	}
+}
+
 func TestPrivateStateLockAndFileSecret(t *testing.T) {
 	dir := t.TempDir()
 	unlock, err := lockState(dir)

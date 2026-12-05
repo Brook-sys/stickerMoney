@@ -17,7 +17,7 @@ import (
 )
 
 func makePanel(cfg settings, p panelStore) (*admin.Handler, error) {
-	return admin.New(admin.Config{Username: "admin", Password: cfg.adminPassword, Origin: cfg.adminOrigin, BehindTLSProxy: true}, p)
+	return admin.New(admin.Config{Username: "admin", Password: cfg.adminPassword, Origin: cfg.adminOrigin, BehindTLSProxy: true, PaymentMode: cfg.provider}, p)
 }
 
 // runPanel previews the isolated simulated database without a WhatsApp session.
@@ -118,6 +118,19 @@ func (p panelStore) ApplySalesChange(ctx context.Context, c admin.SalesChange) e
 	}
 	return err
 }
+func (p panelStore) StickerBranding(ctx context.Context) (admin.BrandingSettings, error) {
+	b, err := p.db.StickerBranding(ctx)
+	return admin.BrandingSettings{Version: b.Version, Branding: b.Branding}, err
+}
+
+func (p panelStore) ApplyBrandingChange(ctx context.Context, c admin.BrandingChange) error {
+	err := p.db.SaveStickerBranding(ctx, store.BrandingSettings{Version: c.Before.Version, Branding: c.After.Branding}, c.Actor)
+	if errors.Is(err, store.ErrConflict) {
+		return admin.ErrConflict
+	}
+	return err
+}
+
 func ptr[T any](v T) *T { return &v }
 func (p panelStore) Metrics(ctx context.Context, w admin.Window) (admin.Metrics, error) {
 	s, err := p.db.Stats(ctx, w.Start, w.End)

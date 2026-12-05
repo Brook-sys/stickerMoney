@@ -41,11 +41,36 @@ Cada vídeo é admitido individualmente. Em chegadas próximas, o bot resume at�
 
 ## Painel privado
 
-Configure `STICKER_ADMIN_ADDR`, `STICKER_ADMIN_ORIGIN` (origem HTTPS exata) e `STICKER_ADMIN_PASSWORD_FILE` (arquivo privado montado no container; alternativa: `STICKER_ADMIN_PASSWORD`). Usuário: `admin`. Use senha aleatória, de pelo menos 16 caracteres. O processo não termina TLS: use um proxy privado que preserve `Host`, permita tráfego apenas na rede administrativa e seja o único caminho até o listener. Não mapeie o listener administrativo para a internet. Não sirva webhook e painel pelo mesmo endereço interno.
+Configure `STICKER_ADMIN_ADDR`, `STICKER_ADMIN_ORIGIN` (origem HTTPS exata) e `STICKER_ADMIN_PASSWORD_FILE` (arquivo privado montado no container; alternativa: `STICKER_ADMIN_PASSWORD`). Usuário: `admin`. Use senha aleatória, de pelo menos 16 caracteres. O processo não termina TLS: use um proxy privado que preserve `Host`, permita tráfego apenas na rede administrativa e seja o único caminho até o listener. Não mapeie o listener administrativo para a internet. Não sirva webhook e painel pelo mesmo endereço interno. No painel, **Marca das figurinhas** permite editar nome do pacote, autor e texto visível com prévia de antes/depois e confirmação. As configurações valem a partir da próxima conversão e são independentes em cada banco. A exibição de pacote e autor depende do cliente WhatsApp; teste o texto visível, o áudio, os favoritos e o encaminhamento no celular.
 
 No host, para ver o painel sem parear telefone, execute `stickermoney panel` com essas variáveis. O comando abre somente `simulated.db`, sem WhatsApp nem pagamentos; não o rode simultaneamente com `serve` usando o mesmo volume. O painel edita e versiona ofertas, pausa novas vendas, mostra métricas e simula custos sem alterar preços. A alteração não afeta pedidos que já congelaram preço e créditos. Valores de simulação não são tarifas de liquidação. As vendas simuladas aparecem como receitas simuladas no painel desse banco.
 
 As medições por tentativa registram espera, download, conversão, envio, tamanhos, CPU e pico RSS dos subprocessos locais quando disponíveis. CPU/RAM do container são observações separadas. Pico RSS não é RAM média nem GB-h medidos; transferência faturável depende da infraestrutura. Falhas antes de persistir o desfecho podem ficar sem telemetria. Os orçamentos iniciais de 128 MiB fixos + 192 MiB por worker orientam a configuração padrão; não são limites medidos. `STICKER_WORKERS` permite ajuste de 1 a 8, sujeito à memória reconhecida. O perfil FFmpeg inicial limita a saída a 5 s; o teste de 12 s continua pendente.
+
+### Acesso privado com Tailscale
+
+Se o host Docker já tiver Tailscale e HTTPS habilitados, use [o override de painel](../deploy/compose.panel-private.yaml). Ele publica só o listener administrativo no loopback do host, na porta `18081`. Escolha uma porta HTTPS livre no Tailscale Serve, confira a configuração existente antes de alterar o host e use, por exemplo, `tailscale serve --bg --https=8443 http://127.0.0.1:18081`. Não use Funnel. Configure `STICKER_PRIVATE_ADMIN_ORIGIN` com a origem exata informada pelo Serve (incluindo a porta se não for 443 e sem barra final). Restrinja o acesso no tailnet e teste login e confirmação de alterações pela URL privada. O proxy precisa preservar o Host externo; nunca retire a validação de origem do painel para contornar um proxy mal configurado.
+
+## Mercado Pago de teste via Hookdeck
+
+`STICKER_PAYMENT=mercadopago_test` usa `mercadopago-test.db`, não aceita admissão aberta nem a opção de Pix real, exige uma allowlist e usa somente o link `sandbox_init_point`. Se o provedor não devolver o link de teste, o bot não oferece o link real. Para atualização de pedidos, a API precisa identificar o pagamento como de teste (`live_mode: false`). Só use credenciais da aba **Teste** da aplicação Checkout Pro; o prefixo do token não distingue os ambientes.
+
+1. No Hookdeck, crie um projeto exclusivo para teste e uma Project API Key. No projeto, crie a conexão abaixo e copie a URL HTTPS da origem. Não transforme o evento: preserve `data.id`, `x-request-id` e `x-signature`.
+   ```sh
+   hookdeck connection create --name stickermoney-mp-test-cli \
+     --source-name stickermoney-mp-test --source-type WEBHOOK \
+     --destination-name stickermoney-mp-test-local --destination-type CLI \
+     --destination-cli-path /webhook/pix
+   ```
+2. No Mercado Pago configure **Webhooks → Teste → Pagamentos** com essa URL. Guarde o token de teste do vendedor e a assinatura do webhook em arquivos privados. O comprador de teste é outra conta; suas credenciais não entram no container.
+3. Use [o override de Compose](../deploy/compose.hookdeck-test.yaml) sobre a configuração existente. No Portainer, combine as duas definições na mesma stack se o editor aceitar apenas um manifesto. Preserve o `command`, o volume de sessão e a imagem fixada do bot. Configure variáveis de caminho, o `@lid` já autorizado e o ID numérico do vendedor de teste. Os três arquivos são montados como somente leitura e devem ser legíveis pelo UID 10001; os valores nunca entram no YAML. O sidecar não publica portas nem recebe acesso ao socket do Docker. Para uso administrativo, mantenha o painel em uma rota HTTPS privada separada; nunca encaminhe o painel pelo Hookdeck.
+4. Verifique o recebimento no Hookdeck e a entrega no bot. Teste um checkout com comprador de teste e confirme que pagamento pendente não gera saldo. A prova de entrega de um evento não prova aprovação Pix; teste idempotência separadamente se a plataforma não oferecer aprovação Pix em teste.
+
+O encaminhamento depende do CLI conectado ao projeto. Após reinício, confira o status da conexão e se há eventos pendentes no Hookdeck. Limite o acesso e a retenção desses eventos no projeto de teste.
+
+### Preparar a stack sem credenciais
+
+Em um deploy preparado no Portainer, mantenha `STICKER_PAYMENT=fake`, `STICKER_ADMIN_ADDR` vazio e `HOOKDECK_REPLICAS=0` até preencher os arquivos e origens. Os mounts de segredos apontam para `/dev/null` enquanto o operador não preencher os caminhos reais. Os segredos não devem ser colados como valores no Portainer: configure apenas caminhos absolutos dos arquivos privados no host. Se preferir, habilite primeiro só o painel, configure a marca e deixe o pagamento em `fake`. Para o teste do provedor, prepare a origem e conexão no Hookdeck, cadastre a URL em **Webhooks → Teste** e só então mude para `mercadopago_test` e suba uma réplica do encaminhador. Desative o encaminhador e volte a `fake` se o teste precisar ser interrompido; os bancos permanecem separados.
 
 ## Pix real: habilitação explícita, não validada ao vivo
 

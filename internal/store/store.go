@@ -85,7 +85,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 			return err
 		}
-		migrations := []string{schemaV1, schemaV2}
+		migrations := []string{schemaV1, schemaV2, brandingSchema}
 		if version < 0 || version > len(migrations) {
 			return fmt.Errorf("unsupported schema version %d", version)
 		}

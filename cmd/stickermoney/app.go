@@ -92,7 +92,13 @@ func runApp(parent context.Context, state string) error {
 	engineCfg.Observe = repo.observe
 	engineCfg.Support = os.Getenv("STICKER_SUPPORT")
 	transport := whatsappTransport{client: cli}
-	engine, err := bot.New(engineCfg, repo, transport, bot.ConvertFunc(convertSticker), shop)
+	engine, err := bot.New(engineCfg, repo, transport, bot.ConvertFunc(func(ctx context.Context, src []byte) (bot.Sticker, error) {
+		brand, err := db.StickerBranding(ctx)
+		if err != nil {
+			return bot.Sticker{}, fmt.Errorf("não foi possível carregar a marca da figurinha: %w", err)
+		}
+		return convertStickerWithBrand(ctx, src, brand.Branding)
+	}), shop)
 	if err != nil {
 		return err
 	}
@@ -108,7 +114,7 @@ func runApp(parent context.Context, state string) error {
 		}
 		defer stop()
 	}
-	if cfg.provider == "mercadopago" {
+	if isMercadoPago(cfg.provider) {
 		mux := http.NewServeMux()
 		mux.HandleFunc("POST /webhook/pix", shop.webhook)
 		stop, err := listener(ctx, cfg.webhookAddr, mux, failures)
@@ -195,8 +201,12 @@ func collectBurst(ctx context.Context, in <-chan incoming, group []incoming) []i
 }
 
 func convertSticker(ctx context.Context, src []byte) (bot.Sticker, error) {
+	return convertStickerWithBrand(ctx, src, media.Branding{})
+}
+
+func convertStickerWithBrand(ctx context.Context, src []byte, brand media.Branding) (bot.Sticker, error) {
 	ctx, usage := media.WithUsage(ctx)
-	s, err := (media.FFmpeg{}).Convert(ctx, src)
+	s, err := (media.FFmpeg{Branding: brand}).Convert(ctx, src)
 	if errors.Is(err, media.ErrInput) {
 		err = bot.ErrInvalidMedia
 	}

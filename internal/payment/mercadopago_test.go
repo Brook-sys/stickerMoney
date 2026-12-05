@@ -102,6 +102,37 @@ func TestMercadoPagoFetchPayment(t *testing.T) {
 	}
 }
 
+func TestMercadoPagoSandboxRejectsLivePaymentsAndCheckoutFallback(t *testing.T) {
+	for _, tc := range []struct {
+		field   string
+		wantErr bool
+	}{
+		{`,"live_mode":false`, false}, {`,"live_mode":true`, true}, {"", true},
+	} {
+		mp := mpWithTransport(t, MercadoPagoConfig{Sandbox: true}, func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodPost {
+				return jsonResponse(201, `{"id":"pref-1","init_point":"https://www.mercadopago.com.br/checkout/v1/redirect"}`), nil
+			}
+			return jsonResponse(200, `{"id":123,"status":"pending","currency_id":"BRL","transaction_amount":3`+tc.field+`}`), nil
+		})
+		if _, err := mp.CreateCheckout(t.Context(), sampleCheckout); err == nil {
+			t.Fatal("sandbox fell back to live link")
+		}
+		if p, err := mp.FetchPayment(t.Context(), "123"); (err != nil) != tc.wantErr || (err == nil && p.Status != StatusPending) {
+			t.Fatalf("sandbox payment: %v (%v)", p.Status, err)
+		}
+	}
+}
+
+func TestSandboxRejectsLiveHostEvenInSandboxField(t *testing.T) {
+	mp := mpWithTransport(t, MercadoPagoConfig{Sandbox: true}, func(*http.Request) (*http.Response, error) {
+		return jsonResponse(201, `{"id":"pref-1","sandbox_init_point":"https://www.mercadopago.com.br/checkout/v1/redirect"}`), nil
+	})
+	if _, err := mp.CreateCheckout(t.Context(), sampleCheckout); err == nil {
+		t.Fatal("sandbox let a non-sandbox host through")
+	}
+}
+
 func TestMercadoPagoRejectsInvalidResponses(t *testing.T) {
 	for _, tt := range []struct {
 		name, body string

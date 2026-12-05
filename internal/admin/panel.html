@@ -5,8 +5,8 @@
 body{font:1rem/1.5 system-ui,sans-serif;max-width:74rem;margin:auto;padding:1rem;color:#14212b;background:#fff}a{color:#12569c}nav{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;border-bottom:1px solid #ccd;padding:.6rem 0}nav form{margin:0}label{display:block;margin:.6rem 0}input:not([type=checkbox]),select,button{font:inherit;max-width:100%;padding:.3rem}fieldset{margin:1rem 0;border:1px solid #ccd}dt{font-weight:600}dd{margin:0 0 .55rem}table{border-collapse:collapse}th,td{text-align:left;padding:.35rem .5rem;border:1px solid #ccd}section{margin-bottom:1.5rem}.scroll{overflow:auto}.warning{padding:.6rem;background:#fff3d4;color:#492900}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:0 1rem}
 </style></head>
 <body>
-{{if ne .Mode "login"}}<nav aria-label="Administração"><a href="/offers">Pacotes</a><a href="/metrics">Métricas</a><a href="/simulator">Simulador</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form></nav>{{end}}
-<main><h1>{{.Title}}</h1>{{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
+{{if ne .Mode "login"}}<nav aria-label="Administração"><a href="/offers">Pacotes</a>{{if .BrandingEnabled}}<a href="/branding">Marca das figurinhas</a>{{end}}<a href="/metrics">Métricas</a><a href="/simulator">Simulador</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form></nav>{{end}}
+<main><h1>{{.Title}}</h1>{{if ne .Mode "login"}}<p class="warning"><strong>Modo de pagamento:</strong> {{.PaymentMode}}</p>{{end}}{{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
 {{if eq .Mode "login"}}
 <form method="post" action="/login">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -29,13 +29,24 @@ body{font:1rem/1.5 system-ui,sans-serif;max-width:74rem;margin:auto;padding:1rem
 <label>Ordem de exibição <input type="number" name="sort" min="0" max="1000000" required value="{{.Offer.SortOrder}}"></label>
 <label><input type="checkbox" name="active" value="yes" {{if .Offer.Active}}checked{{end}}> Ativo</label>
 <button>Gerar prévia</button> <a href="/offers">Cancelar</a></form>
+{{else if eq .Mode "branding"}}
+<p>A alteração vale para novas conversões. Figurinhas já enviadas não mudam. A marca não muda o áudio original; a exibição de pacote e autor depende do aplicativo que recebe a figurinha.</p>
+<form method="post" action="/branding/preview">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Branding.Version}}">
+<label>Pacote da figurinha <input name="package" maxlength="80" value="{{.Branding.Package}}"></label>
+<label>Autor <input name="author" maxlength="80" value="{{.Branding.Author}}"></label>
+<p>Preencha pacote e autor juntos ou deixe ambos em branco para não gravar metadados.</p>
+<label>Marca visível (opcional) <input name="mark" maxlength="24" value="{{.Branding.Mark}}"></label>
+<p>Texto no canto inferior direito. Use caracteres disponíveis na fonte do servidor; deixe em branco para desativar.</p>
+<button>Gerar prévia</button></form>
 {{else if eq .Mode "preview"}}
 <p>Revise antes de confirmar. A confirmação expira em cinco minutos ou ao gerar outra prévia nesta sessão.</p>
 {{with .OfferChange}}<p>Somente novas ofertas e pedidos serão afetados. Pedidos já emitidos mantêm seus dados.</p>
 <div class="grid"><section><h2>Antes</h2>{{with .Before}}{{template "offer" .}}{{else}}<p>Pacote novo.</p>{{end}}</section>
 <section><h2>Depois</h2>{{template "offer" .After}}</section></div>{{end}}
 {{with .SalesChange}}<p>Novas vendas: {{if .BeforePaused}}pausadas{{else}}ativas{{end}} → {{if .AfterPaused}}pausadas{{else}}ativas{{end}}.</p>{{end}}
-<form method="post" action="/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="preview" value="{{.PreviewID}}"><button>Confirmar alteração</button> <a href="/offers">Voltar aos pacotes</a></form>
+{{with .BrandingChange}}<div class="grid"><section><h2>Antes</h2>{{template "branding" .Before}}</section><section><h2>Depois</h2>{{template "branding" .After}}</section></div>{{end}}
+<form method="post" action="/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="preview" value="{{.PreviewID}}"><button>Confirmar alteração</button> {{if .BrandingChange}}<a href="/branding">Voltar à marca</a>{{else}}<a href="/offers">Voltar aos pacotes</a>{{end}}</form>
 {{else if eq .Mode "metrics"}}
 <form method="get" action="/metrics">
 <label>Período <select name="period"><option value="today" {{if eq .Period "today"}}selected{{end}}>Hoje</option><option value="7" {{if eq .Period "7"}}selected{{end}}>Últimos 7 dias</option><option value="30" {{if eq .Period "30"}}selected{{end}}>Últimos 30 dias</option></select></label>
@@ -73,5 +84,5 @@ body{font:1rem/1.5 system-ui,sans-serif;max-width:74rem;margin:auto;padding:1rem
 {{end}}
 </main></body></html>
 {{define "offer"}}<dl><dt>Nome</dt><dd>{{.Name}}</dd><dt>Preço</dt><dd>{{brl .PriceCents}}</dd><dt>Créditos</dt><dd>{{.Credits}}</dd><dt>Ordem</dt><dd>{{.SortOrder}}</dd><dt>Estado</dt><dd>{{if .Active}}Ativo{{else}}Inativo{{end}}</dd></dl>{{end}}
+{{define "branding"}}<dl><dt>Pacote</dt><dd>{{or .Package "Sem metadados"}}</dd><dt>Autor</dt><dd>{{or .Author "Sem metadados"}}</dd><dt>Marca visível</dt><dd>{{or .Mark "Desativada"}}</dd></dl>{{end}}
 {{define "rows"}}<dl class="grid">{{range .}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>{{end}}
-EOF

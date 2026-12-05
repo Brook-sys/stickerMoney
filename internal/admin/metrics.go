@@ -20,6 +20,10 @@ type distribution struct {
 }
 
 type pageData struct {
+	PaymentMode                 string
+	BrandingEnabled             bool
+	Branding                    BrandingSettings
+	BrandingChange              *BrandingChange
 	Title, Mode, CSRF, Message  string
 	Offers                      []Offer
 	Offer                       Offer

@@ -131,7 +131,7 @@ func (h *Handler) makePreview(w http.ResponseWriter, key, csrf string, p preview
 		http.Error(w, "Sessão expirada.", http.StatusUnauthorized)
 		return
 	}
-	h.render(w, http.StatusOK, pageData{Title: "Confirmar alteração", Mode: "preview", CSRF: csrf, PreviewID: id, OfferChange: p.offer, SalesChange: p.sales})
+	h.render(w, http.StatusOK, pageData{Title: "Confirmar alteração", Mode: "preview", CSRF: csrf, PreviewID: id, OfferChange: p.offer, SalesChange: p.sales, BrandingChange: p.branding})
 }
 
 func (h *Handler) confirm(w http.ResponseWriter, r *http.Request, key, csrf string) {
@@ -144,7 +144,18 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request, key, csrf stri
 	}
 	h.mu.Unlock()
 	var err error
+	redirect := "/offers"
 	switch {
+	case p.branding != nil:
+		store, ok := h.store.(BrandingStore)
+		if !ok {
+			conflict(w)
+			return
+		}
+		change := *p.branding
+		change.Actor = h.config.Username
+		err = store.ApplyBrandingChange(r.Context(), change)
+		redirect = "/branding"
 	case p.offer != nil:
 		change := *p.offer
 		change.Actor, change.At = h.config.Username, now.UTC()
@@ -165,9 +176,9 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request, key, csrf stri
 		unavailable(w)
 		return
 	}
-	http.Redirect(w, r, "/offers", http.StatusSeeOther)
+	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 
 func conflict(w http.ResponseWriter) {
-	http.Error(w, "A oferta ou confirmação mudou ou expirou. Volte aos pacotes e gere nova prévia.", http.StatusConflict)
+	http.Error(w, "A alteração já está em vigor, mudou ou expirou. Volte ao formulário e gere nova prévia.", http.StatusConflict)
 }

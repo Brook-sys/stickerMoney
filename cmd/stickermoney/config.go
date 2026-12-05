@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/Brook-sys/stickerMoney/internal/payment"
 	"go.mau.fi/whatsmeow/types"
 )
 
@@ -64,12 +65,15 @@ func config(state string, getenv func(string) string) (settings, error) {
 		if len(c.allowed) == 0 {
 			return c, errors.New("simulação de créditos exige lista de chats de teste")
 		}
-	case "mercadopago":
-		if getenv("STICKER_ENABLE_REAL_PAYMENTS") != "1" {
+	case payment.ProviderMercadoPago, payment.ProviderMercadoPagoTest:
+		if c.provider == payment.ProviderMercadoPago && getenv("STICKER_ENABLE_REAL_PAYMENTS") != "1" {
 			return c, errors.New("Pix real exige confirmação explícita com STICKER_ENABLE_REAL_PAYMENTS=1")
 		}
+		if c.provider == payment.ProviderMercadoPagoTest && (getenv("STICKER_ENABLE_REAL_PAYMENTS") == "1" || getenv("STICKER_ACCEPT_PUBLIC") == "1") {
+			return c, errors.New("Mercado Pago de teste não permite Pix real nem admissão pública")
+		}
 		if len(c.allowed) == 0 {
-			return c, errors.New("Pix real nesta versão exige lista de chats de teste")
+			return c, errors.New("Mercado Pago exige lista de chats autorizados")
 		}
 		if c.mpToken, err = secret(getenv, "STICKER_MP_TOKEN"); err != nil {
 			return c, err
@@ -86,7 +90,7 @@ func config(state string, getenv func(string) string) (settings, error) {
 			return c, errors.New("Pix real exige token, segredo, listener e URL do webhook")
 		}
 	default:
-		return c, errors.New("STICKER_PAYMENT deve ser off, fake ou mercadopago")
+		return c, errors.New("STICKER_PAYMENT deve ser off, fake, mercadopago_test ou mercadopago")
 	}
 	for _, addr := range []string{c.adminAddr, c.webhookAddr} {
 		if addr != "" {

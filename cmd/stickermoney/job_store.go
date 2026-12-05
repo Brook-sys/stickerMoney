@@ -21,6 +21,9 @@ func databaseName(provider string) string {
 	if provider == "fake" {
 		return "simulated.db"
 	}
+	if provider == "mercadopago_test" {
+		return "mercadopago-test.db"
+	}
 	return "app.db"
 }
 

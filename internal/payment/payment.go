@@ -12,15 +12,16 @@ import (
 )
 
 const (
-	ProviderFake        = "fake"
-	ProviderMercadoPago = "mercadopago"
-	CurrencyBRL         = "BRL"
-	StatusPending       = "pending"
-	StatusApproved      = "approved"
-	StatusRejected      = "rejected"
-	StatusCancelled     = "cancelled"
-	StatusRefunded      = "refunded"
-	StatusChargedBack   = "charged_back"
+	ProviderFake            = "fake"
+	ProviderMercadoPago     = "mercadopago"
+	ProviderMercadoPagoTest = "mercadopago_test"
+	CurrencyBRL             = "BRL"
+	StatusPending           = "pending"
+	StatusApproved          = "approved"
+	StatusRejected          = "rejected"
+	StatusCancelled         = "cancelled"
+	StatusRefunded          = "refunded"
+	StatusChargedBack       = "charged_back"
 )
 
 var (

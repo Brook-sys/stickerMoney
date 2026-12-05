@@ -110,6 +110,9 @@ func (m *MercadoPago) CreateCheckout(ctx context.Context, request CheckoutReques
 	if err != nil || !isHTTPS(u) || !validCheckoutHost(u) || result.ID == "" {
 		return Checkout{}, errors.New("Mercado Pago returned an invalid checkout")
 	}
+	if m.sandbox && !strings.EqualFold(u.Hostname(), "sandbox.mercadopago.com.br") && !strings.EqualFold(u.Hostname(), "sandbox.mercadopago.com") {
+		return Checkout{}, errors.New("Mercado Pago did not return a sandbox checkout host")
+	}
 	return Checkout{ID: result.ID, URL: u.String()}, nil
 }
 
@@ -119,6 +122,7 @@ func (m *MercadoPago) FetchPayment(ctx context.Context, id string) (Payment, err
 	}
 	var result struct {
 		ID                json.Number `json:"id"`
+		LiveMode          *bool       `json:"live_mode"`
 		ExternalReference string      `json:"external_reference"`
 		Status            string      `json:"status"`
 		StatusDetail      string      `json:"status_detail"`
@@ -131,6 +135,9 @@ func (m *MercadoPago) FetchPayment(ctx context.Context, id string) (Payment, err
 	}
 	if err := m.do(ctx, http.MethodGet, "/v1/payments/"+id, nil, &result); err != nil {
 		return Payment{}, err
+	}
+	if m.sandbox && (result.LiveMode == nil || *result.LiveMode) {
+		return Payment{}, errors.New("Mercado Pago sandbox requires a verified test payment")
 	}
 	if result.ID.String() != id || result.Status == "" || result.Currency != CurrencyBRL {
 		return Payment{}, errors.New("Mercado Pago returned an invalid payment")
