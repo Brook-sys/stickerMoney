@@ -98,18 +98,18 @@ func TestSimulatedPurchaseIsScopedAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, id, ok := strings.Cut(text, "comprar confirmar ")
-	if !ok {
+	_, id, ok := strings.Cut(text, "\ncomprar confirmar ")
+	if !ok || !strings.Contains(text, "sem cobrança") || !strings.Contains(text, "R$ 3,00") || !strings.Contains(text, "comprar confirmar ") {
 		t.Fatal(text)
 	}
 	other := key
 	other.ChatID = "two"
-	if s, err := shop.Buy(t.Context(), other, "confirmar "+id); err != nil || !strings.Contains(s, "não encontrado") {
+	if s, err := shop.Buy(t.Context(), other, "confirmar "+id); err != nil || !strings.Contains(s, "Não encontrei essa simulação neste chat") {
 		t.Fatalf("%q %v", s, err)
 	}
 	for range 2 {
-		if _, err := shop.Buy(t.Context(), key, "confirmar "+id); err != nil {
-			t.Fatal(err)
+		if s, err := shop.Buy(t.Context(), key, "confirmar "+id); err != nil || !strings.Contains(s, "Não houve cobrança") || !strings.Contains(s, "Digite *2*") {
+			t.Fatalf("%q %v", s, err)
 		}
 	}
 	b, err := db.Balance(t.Context(), key.AccountID, key.ChatID)

@@ -15,11 +15,22 @@ var ErrInvalidMedia = errors.New("invalid media")
 // distinct MessageID (or a stable composite ID).
 type Key struct{ AccountID, ChatID, MessageID string }
 
+type Attachment uint8
+
+const (
+	NoAttachment Attachment = iota
+	Photo
+	Audio
+	StickerAttachment
+	File
+)
+
 type Event struct {
 	Key
 	Private, FromSelf bool
 	Text              string
 	Video             *Video
+	Attachment        Attachment
 }
 
 type Video struct {

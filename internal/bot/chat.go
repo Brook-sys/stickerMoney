@@ -9,11 +9,12 @@ import (
 )
 
 const (
-	helpText    = "Mande um vídeo MP4 ou MOV com áudio para criar uma figurinha com som. Comandos: saldo, status, comprar, ajuda, suporte e cancelar."
-	invalidTip  = "Mande um vídeo MP4 ou MOV com áudio dentro dos limites."
-	noCreditTip = "Use comprar para ver os pacotes e reenvie só os vídeos que não entraram."
-	pausedText  = "Novas conversões e compras estão pausadas. Tente mais tarde."
-	queueText   = "Seu vídeo entrou na fila. Não precisa mandar de novo: te aviso aqui quando a figurinha estiver pronta."
+	helpText    = "👋 *Oi! Eu sou o StickerMoney.*\nMande um vídeo aqui e eu transformo em uma figurinha com som. Você começa com 2 criações grátis.\n\n*O que você quer fazer?*\n1 · Criar figurinha\n2 · Ver meu saldo\n3 · Ver pacotes\n4 · Acompanhar meu vídeo\n5 · Falar com suporte\n\nResponda com o número ou mande seu vídeo direto."
+	createText  = "🎬 *Vamos criar uma figurinha!*\nMande um vídeo MP4 ou MOV com som, de até 16 MB. Envie como vídeo, não como documento.\nUso os primeiros 5 segundos e te aviso se precisar cortar. Cada vídeo usa 1 crédito; você começa com 2 grátis.\n\nDigite *menu* para voltar."
+	invalidTip  = "Mande um vídeo MP4 ou MOV com som, de até 16 MB."
+	noCreditTip = "Digite *3* para ver os pacotes. Depois, reenvie só os vídeos que não entraram."
+	pausedText  = "As conversões e compras estão pausadas por enquanto. Você ainda pode consultar seu saldo com *2*."
+	queueText   = "✅ Seu vídeo entrou na fila! Não precisa mandar de novo. Digite *4* para acompanhar."
 )
 
 func private(event Event) bool {
@@ -166,12 +167,12 @@ func admissionText(ids [outcomeCount][]int, n int, dupState State) string {
 	if n == 1 {
 		single := [outcomeCount]string{
 			queueText,
-			"Já recebi esse vídeo. " + stateText(dupState),
+			"Já recebi esse vídeo. " + statusText(dupState),
 			"Esse vídeo não entrou na fila e não usei crédito. " + invalidTip,
 			"Não gerei a figurinha porque faltam créditos. " + noCreditTip,
 			"A fila está cheia agora. Seu vídeo não entrou e não usei crédito. Tente daqui a pouco.",
 			pausedText,
-			"Não consegui confirmar a entrada do vídeo. Confira em status antes de reenviar.",
+			"Não consegui confirmar a entrada do vídeo. Digite *4* para conferir antes de reenviar.",
 		}
 		for i := range ids {
 			if len(ids[i]) != 0 {
@@ -185,7 +186,7 @@ func admissionText(ids [outcomeCount][]int, n int, dupState State) string {
 	}
 	labels := [outcomeCount]string{
 		"Na fila (não precisa reenviar)",
-		"Já recebidos (consulte status)",
+		"Já recebidos (digite 4 para acompanhar)",
 		"Formato ou tamanho não aceito. " + invalidTip,
 		"Sem créditos. " + noCreditTip,
 		"Fila cheia; tente esses de novo daqui a pouco",
@@ -207,44 +208,61 @@ func admissionText(ids [outcomeCount][]int, n int, dupState State) string {
 }
 
 func (e *Engine) command(parent context.Context, event Event) error {
-	fields := strings.Fields(event.Text)
-	if len(fields) == 0 {
+	if event.Attachment != NoAttachment {
+		what := "um arquivo"
+		switch event.Attachment {
+		case Photo:
+			what = "uma foto"
+		case Audio:
+			what = "um áudio"
+		case StickerAttachment:
+			what = "uma figurinha"
+		}
+		return e.text(parent, event.Key, "Recebi "+what+". Para fazer uma nova figurinha com som, preciso de um *vídeo com áudio*. Mande como vídeo aqui no chat.\n\nDigite *1* se quiser ver os limites.")
+	}
+	if strings.TrimSpace(event.Text) == "" {
 		return nil
 	}
+	intent, selection := chatIntent(event.Text)
 	ctx, cancel := context.WithTimeout(parent, e.cfg.CallTimeout)
 	defer cancel()
-	msg := helpText
+	var msg string
 	var err error
-	switch strings.TrimPrefix(strings.ToLower(fields[0]), "/") {
-	case "oi", "olá", "ola", "ajuda", "help":
-	case "saldo":
+	switch intent {
+	case menuIntent:
+		msg = helpText
+	case createIntent:
+		msg = createText
+	case thanksIntent:
+		msg = "De nada! 😊 Quando quiser outra figurinha, é só mandar o vídeo."
+	case balanceIntent:
 		var balance Credit
 		balance, err = e.store.Balance(ctx, event.Key)
-		msg = fmt.Sprintf("Saldo disponível: %d grátis e %d pagos.", balance.Free, balance.Paid)
-	case "status":
+		msg = fmt.Sprintf("💳 *Seu saldo*\nGrátis: %d · Comprados: %d\nCada vídeo usa 1 crédito.\n\nDigite *3* para ver os pacotes ou *menu* para voltar.", balance.Free, balance.Paid)
+	case statusIntent:
 		var job Job
 		var ok bool
 		job, ok, err = e.store.Status(ctx, event.Key)
 		if ok {
-			msg = stateText(job.State)
+			msg = statusText(job.State)
 		} else {
 			msg = "Ainda não encontrei vídeos seus. Mande um vídeo para começar."
 		}
-	case "comprar":
+	case shopIntent:
 		switch {
 		case e.cfg.Workers == 0 || e.stopping.Load():
 			msg = pausedText
 		case e.shop == nil:
 			msg = "Compras ainda não estão disponíveis. Use saldo para ver seus créditos."
 		default:
-			msg, err = e.shop.Buy(ctx, event.Key, strings.Join(fields[1:], " "))
+			msg, err = e.shop.Buy(ctx, event.Key, selection)
 		}
-	case "suporte":
+	case supportIntent:
 		msg = "O contato de suporte ainda não foi configurado."
 		if e.cfg.Support != "" {
 			msg = "Para falar com o suporte: " + e.cfg.Support
 		}
-	case "cancelar":
+	case cancelIntent:
 		if c, ok := e.store.(Canceller); ok {
 			if unlock, lockErr := e.lockChat(ctx, event.Key); lockErr == nil {
 				defer unlock()
@@ -262,30 +280,45 @@ func (e *Engine) command(parent context.Context, event Event) error {
 		} else {
 			msg = "O cancelamento pelo chat não está disponível. Use status para consultar."
 		}
+	default:
+		msg = "Ficou confuso? Sem problema. Eu transformo um vídeo em figurinha com som, mostro seu saldo e abro a loja.\n\nMande um vídeo ou digite *menu* para ver as opções."
 	}
 	if err != nil || msg == "" {
-		msg = "Não consegui consultar agora. Tente mais tarde."
+		msg = "❌ Não consegui consultar isso agora. Digite *menu* para recomeçar ou *5* para falar com o suporte."
 	}
 	return errors.Join(err, e.text(parent, event.Key, msg))
 }
 
-func stateText(s State) string {
+func statusText(s State) string {
 	switch s {
 	case Queued:
-		return "Seu vídeo está na fila. Não precisa reenviar."
+		return "⏳ *Na fila*: seu vídeo está aguardando processamento. Não precisa reenviar."
 	case Processing, Sending:
-		return "Estou preparando sua figurinha. Não precisa reenviar."
+		return "🛠️ *Em preparo*: estou gerando e enviando sua figurinha. Não precisa reenviar."
 	case Delivered:
-		return "Sua figurinha já foi enviada."
+		return "✅ *Pronta!* Sua figurinha com som já foi enviada aqui no chat."
 	case Failed:
-		return "Não consegui fazer a figurinha e não usei seu crédito. Mande o vídeo novamente."
+		return "❌ *Não consegui gerar* a figurinha e não usei seu crédito. Mande o vídeo novamente."
 	case Uncertain:
-		return "Não consegui confirmar o envio da figurinha. Seu pedido está em verificação; não precisa reenviar agora."
+		return "⚠️ *Em verificação*: não consegui confirmar o envio. Não precisa reenviar agora."
 	case Expired:
-		return "O pedido ficou tempo demais na fila e não usei seu crédito. Mande o vídeo novamente."
+		return "⌛ *Expirado*: o pedido ficou tempo demais na fila e não usei seu crédito. Mande o vídeo novamente."
 	case Canceled:
-		return "O pedido foi cancelado e não usei seu crédito."
+		return "🚫 *Cancelado*: não usei seu crédito. Para começar, mande um vídeo ou digite *1*."
 	default:
-		return "Não consegui consultar o estado do vídeo."
+		return "Não consegui consultar o estado do vídeo. Digite *4* novamente ou *5* para falar com o suporte."
+	}
+}
+
+func stateText(s State) string {
+	switch s {
+	case Failed:
+		return "❌ Não consegui enviar sua figurinha. Seu crédito continua disponível. Mande o vídeo novamente."
+	case Uncertain:
+		return "⚠️ Não consegui confirmar o envio. Seu pedido ficou em verificação; não precisa reenviar agora."
+	case Expired:
+		return "⌛ Esse pedido expirou na fila. Seu crédito continua disponível. Mande o vídeo novamente."
+	default:
+		return "Não consegui concluir este vídeo agora. Confira com *4* ou fale com *5*."
 	}
 }

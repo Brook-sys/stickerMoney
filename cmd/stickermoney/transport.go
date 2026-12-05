@@ -31,6 +31,7 @@ type incoming struct {
 	ref            []byte
 	size           int64
 	mime           string
+	attachment     bot.Attachment
 }
 
 func incomingMessage(raw any, allowed map[types.JID]bool) (incoming, bool) {
@@ -64,11 +65,22 @@ func incomingMessage(raw any, allowed map[types.JID]bool) (incoming, bool) {
 			msg.ref = nil
 			msg.size = -1
 		}
+	} else {
+		switch {
+		case evt.Message.GetImageMessage() != nil:
+			msg.attachment = bot.Photo
+		case evt.Message.GetAudioMessage() != nil:
+			msg.attachment = bot.Audio
+		case evt.Message.GetStickerMessage() != nil:
+			msg.attachment = bot.StickerAttachment
+		case evt.Message.GetDocumentMessage() != nil:
+			msg.attachment = bot.File
+		}
 	}
 	if len(msg.text) > 512 {
-		msg.text = "ajuda"
+		msg.text = "menu"
 	}
-	return msg, msg.size != 0 || msg.text != ""
+	return msg, msg.size != 0 || msg.text != "" || msg.attachment != bot.NoAttachment
 }
 
 func (w whatsappTransport) Download(ctx context.Context, _ bot.Key, video bot.Video, limit int64) ([]byte, error) {

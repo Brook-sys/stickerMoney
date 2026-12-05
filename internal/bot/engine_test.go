@@ -353,7 +353,7 @@ func TestCancellationDuringSendIsUncertainAndNotRetried(t *testing.T) {
 	// Simulate a restart against the same durable queue.
 	e2 := makeEngine(t, reasonableConfig(), s, f, nil)
 	handle(t, e2, event)
-	if !strings.Contains(f.texts[len(f.texts)-1], "em verificação") {
+	if !strings.Contains(strings.ToLower(f.texts[len(f.texts)-1]), "em verificação") {
 		t.Fatalf("replay didn't return uncertain status: %v", f.texts)
 	}
 	start(t, e2)()
@@ -365,7 +365,7 @@ func TestCancellationDuringSendIsUncertainAndNotRetried(t *testing.T) {
 func TestCommandsCancelAndCapacity(t *testing.T) {
 	s, f := &fakeStore{credits: 2, capacity: 1}, &fakeTransport{}
 	shop := BuyFunc(func(_ context.Context, k Key, selection string) (string, error) {
-		if k.MessageID != "buy" || selection != "Teste 2" {
+		if k.MessageID != "buy" || selection != "dez:1" {
 			return "", errors.New("wrong selection or message key")
 		}
 		return "Pacote simulado", nil
@@ -376,11 +376,11 @@ func TestCommandsCancelAndCapacity(t *testing.T) {
 	cmd("state", "/STATUS")
 	cmd("cancel", "cancelar")
 	cmd("balance", "saldo")
-	cmd("buy", "comprar Teste 2")
+	cmd("buy", " /COMPRAR   dez:1 ")
 	cmd("help", "ajuda")
 	e.StopAdmissions()
 	cmd("paused", "comprar")
-	checks := []string{"Fila cheia", "está na fila", "Cancelei", "2 grátis", "Pacote simulado", "Comandos:", "pausadas"}
+	checks := []string{"Fila cheia", "Na fila", "Cancelei", "Grátis: 2", "Pacote simulado", "O que você quer fazer?", "pausadas"}
 	for i, fragment := range checks {
 		if len(f.texts) <= i || !strings.Contains(f.texts[i], fragment) {
 			t.Fatalf("response %d should contain %q: %v", i, fragment, f.texts)
