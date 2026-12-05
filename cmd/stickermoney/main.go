@@ -37,7 +37,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("StickerMoney: pair | panel | serve | serve -allow CHAT (spike) | convert -input VIDEO -output DIR | uncertain | resolve -job ID -result delivered|release | reconcile -payment-id ID")
+		fmt.Println("StickerMoney: pair | pair-code -phone NUMBER | panel | serve | serve -allow CHAT (spike) | convert -input VIDEO -output DIR | uncertain | resolve -job ID -result delivered|release | reconcile -payment-id ID")
 		return nil
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -48,6 +48,16 @@ func run(ctx context.Context, args []string) error {
 	job := fs.Int64("job", 0, "uncertain job ID")
 	result := fs.String("result", "", "delivered or release")
 	paymentID := fs.String("payment-id", "", "provider payment ID")
+	if args[0] == "pair-code" {
+		phone := fs.String("phone", "", "international phone number (prefer STICKER_PAIR_PHONE in a private console)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if len(fs.Args()) != 0 {
+			return errors.New("unexpected pair-code arguments")
+		}
+		return runPairCode(ctx, *state, *phone, os.Getenv("STICKER_PAIR_PHONE"))
+	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}

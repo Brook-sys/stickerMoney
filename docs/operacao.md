@@ -14,6 +14,14 @@ docker run --rm -it --memory=512m --cpus=1 \
   ghcr.io/brook-sys/stickermoney:experimental serve
 ```
 
+### Alternativa: parear por código
+
+Em um terminal privado com acesso ao mesmo volume, com `serve` parado e o titular pronto para confirmar, execute `stickermoney pair-code -state /app/data -phone NUMERO_INTERNACIONAL`. Para evitar gravar o número no histórico do shell, também é possível fornecê-lo por `STICKER_PAIR_PHONE` somente para o processo de pareamento. Não configure esse valor como variável permanente da stack. O comando solicita um único código e o escreve na saída do terminal; não grave essa saída em logs nem compartilhe o código em canal público. Embora a biblioteca aguarde um evento interno de QR, o comando não cria imagem de QR. Não execute `pair` em paralelo nem apague uma sessão já vinculada.
+
+No celular: **WhatsApp → Aparelhos conectados → Vincular um aparelho → Vincular com número de telefone** (o texto pode variar). Digite o código assim que ele aparecer. Se expirar, abra uma nova tentativa quando o titular estiver pronto. O sucesso deve ser confirmado pelo aparelho e pela saída sem erro do comando.
+
+### Volume e ambiente
+
 Volume recém-criado: para acessar o QR, use a área privada de administração do host ou prefira o bind mount do roteiro de pareamento. Não publique o QR, a sessão ou o diretório de dados. Se usar bind mount, dê ao UID 10001 acesso exclusivo de escrita. Não use volume de rede para SQLite.
 
 Arquivo `.env` **local e não versionado**:
