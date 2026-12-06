@@ -40,6 +40,14 @@ func (e *Engine) HandleBatch(ctx context.Context, events []Event) error {
 			i++
 			continue
 		}
+		handled, interactiveErr := e.interactiveEvent(ctx, event)
+		if handled {
+			if firstErr == nil {
+				firstErr = interactiveErr
+			}
+			i++
+			continue
+		}
 		var err error
 		if event.Video == nil {
 			err = e.command(ctx, event)
@@ -48,7 +56,7 @@ func (e *Engine) HandleBatch(ctx context.Context, events []Event) error {
 			end := i + 1
 			for end < len(events) {
 				v := events[end]
-				if !private(v) || v.Video == nil || v.AccountID != event.AccountID || v.ChatID != event.ChatID {
+				if !private(v) || v.Video == nil || v.AccountID != event.AccountID || v.ChatID != event.ChatID || e.hasInteractive(v.Key) {
 					break
 				}
 				end++
@@ -253,6 +261,9 @@ func (e *Engine) command(parent context.Context, event Event) error {
 	switch intent {
 	case menuIntent:
 		msg = helpText
+		if e.cfg.Advanced {
+			msg = strings.Replace(msg, "\n\nResponda", "\n6 · Criação avançada\n\nResponda", 1)
+		}
 	case createIntent:
 		msg = createText
 	case thanksIntent:
@@ -260,7 +271,11 @@ func (e *Engine) command(parent context.Context, event Event) error {
 	case balanceIntent:
 		var balance Credit
 		balance, err = e.store.Balance(ctx, event.Key)
-		msg = fmt.Sprintf("💳 *Seu saldo*\nGrátis: %d · Comprados: %d\nCada vídeo usa 1 crédito.\n\nDigite *3* para ver os pacotes ou *menu* para voltar.", balance.Free, balance.Paid)
+		msg = fmt.Sprintf("💳 *Seu saldo*\nGrátis: %d · Comprados: %d", balance.Free, balance.Paid)
+		if balance.Manual != 0 {
+			msg += fmt.Sprintf(" · Cortesias: %d", balance.Manual)
+		}
+		msg += "\nCada vídeo usa 1 crédito.\n\nDigite *3* para ver os pacotes ou *menu* para voltar."
 	case statusIntent:
 		var job Job
 		var ok bool

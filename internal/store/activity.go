@@ -52,7 +52,7 @@ func (s *Store) DailyActivity(ctx context.Context, from, to time.Time) ([]Activi
 	 SELECT d.start_ms,
 	  (SELECT COUNT(*) FROM orders WHERE paid_at>0 AND paid_at>=d.start_ms AND paid_at<d.end_ms),
 	  (SELECT COUNT(*) FROM jobs WHERE updated_at>=d.start_ms AND updated_at<d.end_ms AND state='delivered' AND credit='free'),
-	  (SELECT COUNT(*) FROM jobs WHERE updated_at>=d.start_ms AND updated_at<d.end_ms AND state='delivered' AND credit='paid')
+	  (SELECT COUNT(*) FROM jobs WHERE updated_at>=d.start_ms AND updated_at<d.end_ms AND state='delivered' AND credit='paid' AND NOT EXISTS(SELECT 1 FROM manual_job_credits WHERE job_id=jobs.id))
 	 FROM days d ORDER BY d.start_ms`, args...)
 	if err != nil {
 		return nil, err

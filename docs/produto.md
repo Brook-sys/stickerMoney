@@ -54,7 +54,8 @@ Texto ilustrativo de abertura: “Manda um vídeo com som que eu transformo em f
 ## Experiência que precisa de decisão
 
 - Validar os limites de entrada e de duração da figurinha. O corte automático com aviso já está decidido.
-- Enquadramento: preservar proporção com bordas ou cortar para preencher?
-- Comandos mínimos: ajuda, saldo, comprar e suporte; formato a definir.
+- [Criação simples e avançada](edicao-stickers.md): envio direto sem etapas extras, margens transparentes e recorte opcional.
+- Comandos mínimos: ajuda, saldo, comprar e [suporte pelo WhatsApp com caixa de entrada no painel](suporte.md).
+- [Catálogo de usuários no painel privado](catalogo-usuarios.md): atividade, compras, filtros e ajustes manuais de créditos com histórico.
 - Como tratar áudio inaudível, incompatibilidade do aparelho e resultado de qualidade insatisfatória?
 - Prazo de entrega e comunicação de fila: definir após medição, não por promessa antecipada.

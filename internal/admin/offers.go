@@ -150,7 +150,7 @@ func (h *Handler) makePreview(w http.ResponseWriter, key, csrf string, p preview
 		http.Error(w, "Sessão expirada.", http.StatusUnauthorized)
 		return
 	}
-	h.render(w, http.StatusOK, pageData{Title: "Confirmar alteração", Mode: "preview", CSRF: csrf, PreviewID: id, OfferChange: p.offer, SalesChange: p.sales, BrandingChange: p.branding})
+	h.render(w, http.StatusOK, pageData{Title: "Confirmar alteração", Mode: "preview", CSRF: csrf, PreviewID: id, OfferChange: p.offer, SalesChange: p.sales, BrandingChange: p.branding, CreditPreview: p.credit})
 }
 
 func (h *Handler) confirm(w http.ResponseWriter, r *http.Request, key, csrf string) {
@@ -159,7 +159,10 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request, key, csrf stri
 	now := h.now()
 	var p preview
 	if s != nil && now.Before(s.expires) && now.Before(s.pending.expires) && equalSecret(s.pending.id, r.PostForm.Get("preview")) {
-		p, s.pending = s.pending, preview{}
+		p = s.pending
+		if p.credit == nil {
+			s.pending = preview{}
+		}
 	}
 	h.mu.Unlock()
 	h.applyChange(w, r, p, now)
@@ -169,6 +172,9 @@ func (h *Handler) applyChange(w http.ResponseWriter, r *http.Request, p preview,
 	var err error
 	redirect := "/offers"
 	switch {
+	case p.credit != nil:
+		h.confirmCredit(w, r, p)
+		return
 	case p.branding != nil:
 		store, ok := h.store.(BrandingStore)
 		if !ok {

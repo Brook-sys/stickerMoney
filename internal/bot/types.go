@@ -29,6 +29,7 @@ type Event struct {
 	Key
 	Private, FromSelf bool
 	Text              string
+	TextTooLong       bool
 	Video             *Video
 	Attachment        Attachment
 }
@@ -36,9 +37,10 @@ type Event struct {
 type Video struct {
 	// Ref is an opaque, durable download locator, not raw video bytes. The
 	// transport must not fetch or persist video content during normalization.
-	Ref       string
-	MIME      string
-	SizeBytes int64 // zero if unknown
+	Ref        string
+	MIME       string
+	SizeBytes  int64 // zero if unknown
+	FillSquare bool
 }
 
 type Sticker struct {
@@ -72,6 +74,21 @@ type Observation struct {
 
 type Converter interface {
 	Convert(context.Context, []byte) (Sticker, error)
+}
+
+// FramedConverter handles job-specific framing without changing the plain converter API.
+type FramedConverter interface {
+	ConvertFramed(context.Context, []byte, bool) (Sticker, error)
+}
+
+type FramedConvertFunc func(context.Context, []byte, bool) (Sticker, error)
+
+func (f FramedConvertFunc) Convert(ctx context.Context, src []byte) (Sticker, error) {
+	return f(ctx, src, false)
+}
+
+func (f FramedConvertFunc) ConvertFramed(ctx context.Context, src []byte, fillSquare bool) (Sticker, error) {
+	return f(ctx, src, fillSquare)
 }
 
 type ConvertFunc func(context.Context, []byte) (Sticker, error)
@@ -146,7 +163,7 @@ type Admission struct {
 	Job      Job
 }
 
-type Credit struct{ Free, Paid int }
+type Credit struct{ Free, Paid, Manual int }
 
 type Completion struct {
 	State  State

@@ -16,11 +16,14 @@ type Config struct {
 	// BehindTLSProxy allows plain HTTP from a trusted TLS terminator. The proxy
 	// must preserve Host, block plain HTTP ingress, and exclusively reach this listener.
 	BehindTLSProxy bool
-	PrivateHTTP    bool           // No login; bind exclusively to a trusted private network or loopback.
-	PaymentMode    string         // Display only; never controls payments.
-	Location       *time.Location // Defaults to UTC.
-	SessionTTL     time.Duration  // Defaults to 30 minutes; maximum 24 hours.
-	StoreTimeout   time.Duration  // Defaults to 2 seconds; maximum 10 seconds.
+	PrivateHTTP    bool   // No login; bind exclusively to a trusted private network or loopback.
+	PaymentMode    string // Display only; never controls payments.
+	// EnableCreditWrites opts in to manual adjustments. Set only after verifying
+	// the listener is restricted to the owner, including in PrivateHTTP mode.
+	EnableCreditWrites bool
+	Location           *time.Location // Defaults to UTC.
+	SessionTTL         time.Duration  // Defaults to 30 minutes; maximum 24 hours.
+	StoreTimeout       time.Duration  // Defaults to 2 seconds; maximum 10 seconds.
 }
 
 // ErrConflict means an offer or sales setting changed since the preview.

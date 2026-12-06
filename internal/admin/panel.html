@@ -36,7 +36,7 @@ fieldset{margin:1rem 0;border:1px solid #d6e2dc;border-radius:.5rem}dt{font-weig
 {{end}}
 </style></head>
 <body>
-<header><nav aria-label="Menu principal"><span class="wordmark">StickerMoney</span>{{if ne .Mode "login"}}<a href="/offers" {{if or (eq .Mode "offers") (eq .Mode "edit")}}aria-current="page"{{end}}>Pacotes</a>{{if .BrandingEnabled}}<a href="/branding" {{if eq .Mode "branding"}}aria-current="page"{{end}}>Marca das figurinhas</a>{{end}}<a href="/metrics" {{if eq .Mode "metrics"}}aria-current="page"{{end}}>Métricas</a><a href="/simulator" {{if eq .Mode "simulator"}}aria-current="page"{{end}}>Simulador</a>{{if not .PrivateHTTP}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form>{{end}}{{end}}</nav></header>
+<header><nav aria-label="Menu principal"><span class="wordmark">StickerMoney</span>{{if ne .Mode "login"}}<a href="/offers" {{if or (eq .Mode "offers") (eq .Mode "edit")}}aria-current="page"{{end}}>Pacotes</a>{{if .BrandingEnabled}}<a href="/branding" {{if eq .Mode "branding"}}aria-current="page"{{end}}>Marca das figurinhas</a>{{end}}{{if .CatalogEnabled}}<a href="/users" {{if or (eq .Mode "users") (eq .Mode "user-detail") .CreditPreview}}aria-current="page"{{end}}>Usuários</a>{{end}}<a href="/metrics" {{if eq .Mode "metrics"}}aria-current="page"{{end}}>Métricas</a>{{if .SupportEnabled}}<a href="/support">Suporte</a>{{end}}<a href="/simulator" {{if eq .Mode "simulator"}}aria-current="page"{{end}}>Simulador</a>{{if not .PrivateHTTP}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form>{{end}}{{end}}</nav></header>
 <main><h1>{{.Title}}</h1>{{if ne .Mode "login"}}<p class="mode"><strong>Pagamento:</strong> {{.PaymentMode}}</p>{{end}}
 {{if .Saved}}<p class="success" role="status">Alterações salvas.</p>{{end}}{{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
 {{if eq .Mode "login"}}
@@ -77,7 +77,39 @@ fieldset{margin:1rem 0;border:1px solid #d6e2dc;border-radius:.5rem}dt{font-weig
 <section><h2>Depois</h2>{{template "offer" .After}}</section></div>{{end}}
 {{with .SalesChange}}<p>Novas vendas: {{if .BeforePaused}}pausadas{{else}}ativas{{end}} → {{if .AfterPaused}}pausadas{{else}}ativas{{end}}.</p>{{end}}
 {{with .BrandingChange}}<div class="grid"><section><h2>Antes</h2>{{template "branding" .Before}}</section><section><h2>Depois</h2>{{template "branding" .After}}</section></div>{{end}}
-<form method="post" action="/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="preview" value="{{.PreviewID}}"><button>Confirmar alteração</button> {{if .BrandingChange}}<a href="/branding">Voltar à marca</a>{{else}}<a href="/offers">Voltar aos pacotes</a>{{end}}</form>
+{{with .CreditPreview}}<section><h2>{{.Label}} · #{{.Change.UserID}}</h2>
+<dl><dt>Saldo disponível atual</dt><dd>{{.Change.ExpectedBalance}}</dd><dt>Variação manual</dt><dd>{{if gt .Change.Delta 0}}+{{end}}{{.Change.Delta}}</dd><dt>Saldo após o ajuste</dt><dd>{{.After}}</dd><dt>Motivo</dt><dd>{{.Change.Reason}}</dd></dl>
+<p>O ajuste não altera reservas, pedidos ou gratuidades, nem envia mensagem ao usuário.</p></section>{{end}}
+<form method="post" action="/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="preview" value="{{.PreviewID}}"><button>Confirmar alteração</button> {{if .CreditPreview}}<a href="/users/detail?id={{.CreditPreview.Change.UserID}}">Voltar à ficha</a>{{else if .BrandingChange}}<a href="/branding">Voltar à marca</a>{{else}}<a href="/offers">Voltar aos pacotes</a>{{end}}</form>
+{{else if eq .Mode "users"}}
+<p class="muted">Mensagens privadas únicas desde {{.Catalog.Since}}. Figurinhas entregues e gasto real líquido: todo o histórico disponível nos registros locais, que podem estar incompletos. O gasto é o valor aprovado menos estornos registrados, sem descontar taxas.</p>
+<form class="card" method="post" action="/users/search" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="grid"><label>Buscar por ID, número, nome ou username <input name="search" maxlength="200" value="{{.Catalog.Search}}"></label>
+<label>Pagamento <select name="filter"><option value="all">Todos</option><option value="paying" {{if eq .Catalog.Filter "paying"}}selected{{end}}>Pagantes</option><option value="nonpaying" {{if eq .Catalog.Filter "nonpaying"}}selected{{end}}>Não pagantes</option></select></label>
+<label>Ordenar por <select name="sort"><option value="activity">Última atividade</option><option value="spend" {{if eq .Catalog.Sort "spend"}}selected{{end}}>Gasto líquido</option><option value="delivered" {{if eq .Catalog.Sort "delivered"}}selected{{end}}>Figurinhas entregues</option><option value="messages" {{if eq .Catalog.Sort "messages"}}selected{{end}}>Mensagens recebidas</option></select></label>
+<label>Ordem <select name="direction"><option value="desc">Decrescente</option><option value="asc" {{if eq .Catalog.Direction "asc"}}selected{{end}}>Crescente</option></select></label></div>
+<div class="actions"><button name="page" value="1">Aplicar</button><a href="/users">Limpar</a></div></form>
+{{if .Catalog.Users}}<div class="scroll" tabindex="0" role="region" aria-label="Lista de usuários"><table><thead><tr><th scope="col">Usuário</th><th scope="col">Identificação</th><th scope="col">Saldo disponível</th><th scope="col">Entregues</th><th scope="col">Mensagens</th><th scope="col">Gasto líquido</th><th scope="col">Última atividade</th></tr></thead><tbody>
+{{range .Catalog.Users}}<tr><th scope="row"><span class="mode" aria-hidden="true">{{.Initials}}</span> <a href="/users/detail?id={{.ID}}">{{.UserLabel}}</a></th><td>#{{.ID}}{{with .MaskedPhone}}<small>{{.}}</small>{{end}}</td><td>{{.Available}}</td><td>{{.Delivered}}</td><td>{{.Messages}}</td><td>{{brl .NetCents}}<small>{{if gt .NetCents 0}}Pagante{{else}}Não pagante{{end}}</small></td><td>{{.When}}</td></tr>{{end}}
+</tbody></table></div>{{else}}<p>Nenhum usuário encontrado.</p>{{end}}
+<form class="actions" method="post" action="/users/search" aria-label="Paginação"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="search" value="{{.Catalog.Search}}"><input type="hidden" name="filter" value="{{.Catalog.Filter}}"><input type="hidden" name="sort" value="{{.Catalog.Sort}}"><input type="hidden" name="direction" value="{{.Catalog.Direction}}">
+{{if .Catalog.Prev}}<button class="secondary" name="page" value="{{.Catalog.Prev}}">Anterior</button>{{end}}<span>Página {{.Catalog.Number}}</span>{{if .Catalog.Next}}<button class="secondary" name="page" value="{{.Catalog.Next}}">Próxima</button>{{end}}</form>
+{{else if eq .Mode "user-detail"}}
+<p><a href="/users">Voltar aos usuários</a></p>
+<section><h2>{{range .Catalog.Users}}<span class="mode" aria-hidden="true">{{.Initials}}</span> {{end}}Ficha do usuário</h2>
+{{if .Catalog.EnablePhoto}}<img src="/users/photo?id={{.Catalog.Detail.ID}}" width="80" height="80" alt="" loading="lazy">{{end}}
+{{template "rows" .Catalog.Stats}}<p class="muted">Mensagens únicas desde {{.Catalog.Since}}. Entregas, compras e valores: todo o histórico disponível localmente; registros anteriores, estornos e conciliação podem estar incompletos.</p></section>
+<section><h2>Ajustes manuais</h2>
+{{if .Catalog.EnableWrites}}<p>Remoções afetam apenas créditos manuais disponíveis. Na criação de figurinhas, os créditos grátis são usados primeiro, depois os manuais e por último os comprados.</p>
+<form method="post" action="/users/credits/preview" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Catalog.Detail.ID}}">
+<div class="grid"><label>Ação <select name="action"><option value="add">Adicionar</option><option value="remove">Remover</option></select></label><label>Quantidade <input type="number" name="count" min="1" max="1000" step="1" required></label><label>Motivo <input name="reason" maxlength="300" required></label></div><button>Prévia do ajuste</button></form>
+{{else}}<p class="muted">Ajustes manuais desativados. Catálogo somente leitura.</p>{{end}}
+{{if .Catalog.Adjustments}}<div class="scroll" tabindex="0" role="region" aria-label="Histórico de ajustes"><table><thead><tr><th scope="col">Data</th><th scope="col">Operação</th><th scope="col">Motivo</th><th scope="col">Variação</th><th scope="col">Antes → depois</th></tr></thead><tbody>
+{{range .Catalog.Adjustments}}<tr><td>{{.When}}</td><td>{{.Operation}}</td><td>{{.Reason}}</td><td>{{if gt .Delta 0}}+{{end}}{{.Delta}}</td><td>{{.Before}} → {{.After}}</td></tr>{{end}}</tbody></table></div><p class="muted">Origem: painel do dono. Este registro não identifica individualmente o operador.</p>{{else}}<p>Nenhum ajuste manual registrado.</p>{{end}}
+{{if .Catalog.Detail.MoreAdjustments}}<p>Exibindo os 50 ajustes mais recentes.</p>{{end}}</section>
+<section><h2>Compras e estornos registrados</h2>{{if .Catalog.Orders}}<div class="scroll" tabindex="0" role="region" aria-label="Histórico de compras"><table><thead><tr><th scope="col">Pedido</th><th scope="col">Pagamento</th><th scope="col">Valor</th><th scope="col">Estado</th><th scope="col">Criado</th><th scope="col">Aprovado</th><th scope="col">Estornado</th></tr></thead><tbody>
+{{range .Catalog.Orders}}<tr><td>{{.Name}}<small>{{.ID}}</small></td><td>{{.Mode}}</td><td>{{brl .PriceCents}}</td><td>{{.Status}}</td><td>{{.Created}}</td><td>{{.Approved}}</td><td>{{.Refunded}}</td></tr>{{end}}</tbody></table></div>{{else}}<p>Nenhuma compra registrada.</p>{{end}}
+{{if .Catalog.Detail.MoreOrders}}<p>Exibindo os 50 pedidos mais recentes.</p>{{end}}</section>
 {{else if eq .Mode "metrics"}}
 <div class="metrics">
 <form class="metrics-filters" method="get" action="/metrics" aria-labelledby="metrics-period">

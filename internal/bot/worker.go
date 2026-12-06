@@ -68,7 +68,12 @@ func (e *Engine) process(parent context.Context, job Job) {
 		return
 	}
 	stage = time.Now()
-	sticker, err := e.converter.Convert(ctx, src)
+	var sticker Sticker
+	if converter, ok := e.converter.(FramedConverter); ok {
+		sticker, err = converter.ConvertFramed(ctx, src, job.Video.FillSquare)
+	} else {
+		sticker, err = e.converter.Convert(ctx, src)
+	}
 	observation.Conversion = time.Since(stage)
 	observation.OutputBytes = int64(len(sticker.WebP)) + int64(len(sticker.Opus))
 	observation.OutputSeconds, observation.Cut, observation.Stats = sticker.Seconds, sticker.Cut, sticker.Stats

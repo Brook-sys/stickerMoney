@@ -30,6 +30,8 @@ const (
 	RejectNoCredit            = "no_credit"
 )
 
+const framingSchema = `ALTER TABLE jobs ADD COLUMN fill_square INTEGER NOT NULL DEFAULT 0 CHECK(fill_square IN (0,1));`
+
 // Admission takes an opaque, replayable input reference, never the media itself.
 // RejectReason can record a preliminary validation failure without a reservation.
 // A zero MaxJobs or MaxBytes means that particular limit is not configured.
@@ -37,6 +39,7 @@ type Admission struct {
 	Bot, Chat, MessageID, InputRef, RejectReason string
 	ReservedBytes, MaxBytes                      int64
 	MaxJobs                                      int
+	FillSquare                                   bool
 }
 
 type Job struct {
@@ -46,17 +49,18 @@ type Job struct {
 	Credit                                            CreditKind
 	Attempt                                           int
 	ReservedBytes                                     int64
+	FillSquare                                        bool
 	CreatedAt, ClaimedAt, UpdatedAt, UncertainAt      time.Time
 }
 
 const jobColumns = `j.id,u.bot,u.chat,j.message_id,j.input_ref,j.output_ref,j.reason,j.state,
- COALESCE(j.credit,''),j.attempt,j.reserved_bytes,j.created_at,j.claimed_at,j.updated_at,j.uncertain_at`
+ COALESCE(j.credit,''),j.attempt,j.reserved_bytes,j.created_at,j.claimed_at,j.updated_at,j.uncertain_at,j.fill_square`
 const jobsFrom = ` FROM jobs j JOIN users u ON u.id=j.user_id `
 
 func scanJob(row scanner) (j Job, err error) {
 	var created, claimed, updated, uncertain int64
 	err = notFound(row.Scan(&j.ID, &j.Bot, &j.Chat, &j.MessageID, &j.InputRef, &j.OutputRef, &j.Reason,
-		&j.State, &j.Credit, &j.Attempt, &j.ReservedBytes, &created, &claimed, &updated, &uncertain))
+		&j.State, &j.Credit, &j.Attempt, &j.ReservedBytes, &created, &claimed, &updated, &uncertain, &j.FillSquare))
 	j.CreatedAt, j.ClaimedAt, j.UpdatedAt, j.UncertainAt = decodeTime(created), decodeTime(claimed), decodeTime(updated), decodeTime(uncertain)
 	return
 }
@@ -97,15 +101,18 @@ func (s *Store) Admit(ctx context.Context, a Admission) (j Job, duplicate bool, 
 				j.Reason = RejectCapacity
 			}
 		}
+		var manual bool
 		if j.Reason == "" {
-			b, err := balance(ctx, tx, uid)
+			b, _, err := catalogBalances(ctx, tx, uid)
 			if err != nil {
 				return err
 			}
 			switch {
 			case b.Free > 0:
 				j.Credit = CreditFree
-			case b.Paid > 0:
+			case b.Manual > 0:
+				j.Credit, manual = CreditPaid, true
+			case b.Purchased > 0:
 				j.Credit = CreditPaid
 			default:
 				j.Reason = RejectNoCredit
@@ -118,9 +125,10 @@ func (s *Store) Admit(ctx context.Context, a Admission) (j Job, duplicate bool, 
 			credit = j.Credit
 			j.InputRef = a.InputRef
 			j.ReservedBytes = a.ReservedBytes
+			j.FillSquare = a.FillSquare
 		}
-		r, err := tx.ExecContext(ctx, `INSERT INTO jobs(user_id,message_id,input_ref,reason,state,credit,reserved_bytes,created_at,updated_at)
-		 VALUES(?,?,?,?,?,?,?,?,?)`, uid, j.MessageID, j.InputRef, j.Reason, j.State, credit, j.ReservedBytes, at, at)
+		r, err := tx.ExecContext(ctx, `INSERT INTO jobs(user_id,message_id,input_ref,reason,state,credit,reserved_bytes,created_at,updated_at,fill_square)
+		 VALUES(?,?,?,?,?,?,?,?,?,?)`, uid, j.MessageID, j.InputRef, j.Reason, j.State, credit, j.ReservedBytes, at, at, j.FillSquare)
 		if err != nil {
 			return err
 		}
@@ -129,10 +137,16 @@ func (s *Store) Admit(ctx context.Context, a Admission) (j Job, duplicate bool, 
 			return err
 		}
 		if j.State == JobQueued {
-			_, err = tx.ExecContext(ctx, `INSERT INTO credit_events(operation,user_id,credit,kind,delta,at,job_id)
-			 VALUES(?,?,?,'reserve',-1,?,?)`, fmt.Sprintf("reserve:%d", j.ID), uid, j.Credit, at, j.ID)
+			if _, err := tx.ExecContext(ctx, `INSERT INTO credit_events(operation,user_id,credit,kind,delta,at,job_id)
+			 VALUES(?,?,?,'reserve',-1,?,?)`, fmt.Sprintf("reserve:%d", j.ID), uid, j.Credit, at, j.ID); err != nil {
+				return err
+			}
+			if manual {
+				_, err := tx.ExecContext(ctx, `INSERT INTO manual_job_credits(job_id) VALUES(?)`, j.ID)
+				return err
+			}
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return Job{}, false, err
@@ -142,6 +156,15 @@ func (s *Store) Admit(ctx context.Context, a Admission) (j Job, duplicate bool, 
 
 func (s *Store) GetJob(ctx context.Context, id int64) (Job, error) {
 	return scanJob(s.db.QueryRowContext(ctx, `SELECT `+jobColumns+jobsFrom+`WHERE j.id=?`, id))
+}
+
+// JobForMessage finds one recorded job by the durable user/message key.
+// ErrNotFound means the message was accepted but never admitted as a job.
+func (s *Store) JobForMessage(ctx context.Context, bot, chat, messageID string) (Job, error) {
+	if !validateKey(bot, chat, messageID) {
+		return Job{}, ErrInvalid
+	}
+	return scanJob(s.db.QueryRowContext(ctx, `SELECT `+jobColumns+jobsFrom+`WHERE u.bot=? AND u.chat=? AND j.message_id=?`, bot, chat, messageID))
 }
 
 // ActiveJob returns the user's current in-flight job or first queued job.

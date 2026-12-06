@@ -37,10 +37,15 @@ type stream struct {
 
 // ConvertMP4 only handles the experimental MP4/MOV profile, not arbitrary URLs or files.
 func ConvertMP4(ctx context.Context, input []byte) (Sticker, error) {
-	return convertMP4(ctx, input, Branding{})
+	return (FFmpeg{}).Convert(ctx, input)
 }
 
-func convertMP4(ctx context.Context, input []byte, branding Branding) (Sticker, error) {
+func convertMP4(ctx context.Context, input []byte, branding Branding, framing Framing) (Sticker, error) {
+	switch framing {
+	case FramingPreserve, FramingFill, FramingLegacy:
+	default:
+		return Sticker{}, fmt.Errorf("invalid sticker framing: %d", framing)
+	}
 	if err := branding.Validate(); err != nil {
 		return Sticker{}, err
 	}
@@ -104,15 +109,12 @@ func convertMP4(ctx context.Context, input []byte, branding Branding) (Sticker, 
 	base := append([]string{"-v", "error", "-nostdin", "-filter_threads", "1", "-threads", "1"}, local...)
 	base = append(base, "-i", "input.mp4", "-t", strconv.FormatFloat(seconds, 'f', 3, 64), "-map_metadata", "-1")
 	const webp, opus = "video.webp", "audio.ogg"
-	filter := "fps=10,scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=512:512:(ow-iw)/2:(oh-ih)/2"
 	if branding.Mark != "" {
 		if err := os.WriteFile(filepath.Join(dir, "mark.txt"), []byte(branding.Mark), 0600); err != nil {
 			return Sticker{}, err
 		}
-		// Literal text via a fixed relative path; the form never builds filters,
-		// paths or FFmpeg expressions, including percent expansions.
-		filter += ",drawtext=textfile=mark.txt:expansion=none:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=4:x=w-tw-12:y=h-th-12"
 	}
+	filter := videoFilter(framing, branding.Mark != "")
 	videoArgs := append(append([]string(nil), base...), "-map", fmt.Sprintf("0:%d", video), "-an", "-vf", filter, "-c:v", "libwebp_anim", "-threads", "1", "-quality", "45", "-loop", "0", "-fs", strconv.Itoa(maxOutput), webp)
 	if err := runEncoder(ctx, dir, videoArgs); err != nil {
 		return Sticker{}, fmt.Errorf("encoding WebP: %w", err)
@@ -121,6 +123,9 @@ func convertMP4(ctx context.Context, input []byte, branding Branding) (Sticker, 
 	w, err := readOutput(filepath.Join(dir, webp), maxOutput)
 	if err != nil {
 		return Sticker{}, err
+	}
+	if framing == FramingPreserve {
+		clearAnimationBackground(w)
 	}
 	if exif != nil {
 		if w, err = addStickerEXIF(w, exif); err != nil {

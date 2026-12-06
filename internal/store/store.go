@@ -85,7 +85,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 			return err
 		}
-		migrations := []string{schemaV1, schemaV2, brandingSchema}
+		migrations := []string{schemaV1, schemaV2, brandingSchema, catalogSchema, framingSchema}
 		if version < 0 || version > len(migrations) {
 			return fmt.Errorf("unsupported schema version %d", version)
 		}
@@ -184,7 +184,7 @@ CREATE INDEX jobs_user_recent ON jobs(user_id,id DESC);
 CREATE INDEX jobs_delay_candidate ON jobs(created_at,id) WHERE delay_notice_at=0 AND state IN ('queued','processing');
 `
 
-func ensureUser(ctx context.Context, tx *sql.Tx, bot, chat string) (int64, error) {
+func ensureIdentity(ctx context.Context, tx *sql.Tx, bot, chat string) (int64, error) {
 	var id int64
 	if bot == "" || chat == "" {
 		return 0, ErrInvalid
@@ -195,7 +195,15 @@ func ensureUser(ctx context.Context, tx *sql.Tx, bot, chat string) (int64, error
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE bot=? AND chat=?`, bot, chat).Scan(&id); err != nil {
 		return 0, err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO credit_events(operation,user_id,credit,kind,delta,at)
+	return id, nil
+}
+
+func ensureUser(ctx context.Context, tx *sql.Tx, bot, chat string) (int64, error) {
+	id, err := ensureIdentity(ctx, tx, bot, chat)
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO credit_events(operation,user_id,credit,kind,delta,at)
 	 VALUES(?,?,'free','grant',2,?) ON CONFLICT(operation) DO NOTHING`, fmt.Sprintf("initial:%d", id), id, nowMillis())
 	return id, err
 }
@@ -225,12 +233,13 @@ func (s *Store) RecordInbound(ctx context.Context, bot, chat, messageID string) 
 	return
 }
 
-type Balance struct{ Free, Paid int }
+// Balance keeps Paid as the legacy aggregate of all non-free credits. Manual
+// is the subset of Paid originating in owner-panel adjustments.
+type Balance struct{ Free, Paid, Manual int }
 
-func balance(ctx context.Context, tx *sql.Tx, uid int64) (b Balance, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN credit='free' THEN delta END),0),
-	 COALESCE(SUM(CASE WHEN credit='paid' THEN delta END),0) FROM credit_events WHERE user_id=?`, uid).Scan(&b.Free, &b.Paid)
-	return
+func balance(ctx context.Context, tx *sql.Tx, uid int64) (Balance, error) {
+	b, _, err := catalogBalances(ctx, tx, uid)
+	return Balance{Free: int(b.Free), Paid: int(b.Purchased + b.Manual), Manual: int(b.Manual)}, err
 }
 
 func (s *Store) Balance(ctx context.Context, bot, chat string) (b Balance, err error) {

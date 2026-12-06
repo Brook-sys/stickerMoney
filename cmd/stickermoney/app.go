@@ -18,6 +18,7 @@ import (
 	"github.com/Brook-sys/stickerMoney/internal/store"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -55,6 +56,9 @@ func runApp(parent context.Context, state string) error {
 	}
 	defer db.Close()
 	repo := appStore{db: db}
+	if err := db.EnsureSupportSchema(parent); err != nil {
+		return errors.New("não foi possível preparar caixa de suporte")
+	}
 	if err := repo.start(parent); err != nil {
 		return errors.New("não foi possível preparar banco da aplicação")
 	}
@@ -91,22 +95,39 @@ func runApp(parent context.Context, state string) error {
 	engineCfg.OnError = report
 	engineCfg.Observe = repo.observe
 	engineCfg.Support = os.Getenv("STICKER_SUPPORT")
+	engineCfg.Advanced = os.Getenv("STICKER_ADVANCED_EDITOR") == "1"
+	if cfg.adminAddr != "" && os.Getenv("STICKER_SUPPORT_INBOX") == "1" {
+		engineCfg.SaveSupport = func(ctx context.Context, k bot.Key, text string) (int64, error) {
+			return db.SaveSupport(ctx, k.AccountID, k.ChatID, k.MessageID, text)
+		}
+	}
 	transport := whatsappTransport{client: cli}
 	account := device.ID.ToNonAD().String()
 	shop.confirmPurchase = purchaseConfirmation(account, transport.SendText)
-	engine, err := bot.New(engineCfg, repo, transport, bot.ConvertFunc(func(ctx context.Context, src []byte) (bot.Sticker, error) {
+	transparent := os.Getenv("STICKER_TRANSPARENT_STICKERS") == "1"
+	engine, err := bot.New(engineCfg, repo, transport, bot.FramedConvertFunc(func(ctx context.Context, src []byte, fillSquare bool) (bot.Sticker, error) {
 		brand, err := db.StickerBranding(ctx)
 		if err != nil {
 			return bot.Sticker{}, fmt.Errorf("não foi possível carregar a marca da figurinha: %w", err)
 		}
-		return convertStickerWithBrand(ctx, src, brand.Branding)
+		framing := media.FramingPreserve
+		if fillSquare {
+			framing = media.FramingFill
+		} else if !transparent {
+			framing = media.FramingLegacy
+		}
+		return convertStickerFramed(ctx, src, brand.Branding, framing)
 	}), shop)
 	if err != nil {
 		return err
 	}
 	failures := make(chan error, 2)
 	if cfg.adminAddr != "" {
-		panel, err := makePanel(cfg, panelStore{db: db, state: state, workers: workers, connected: cli.IsLoggedIn, samples: &resourceSamples{}})
+		p := panelStore{db: db, state: state, workers: workers, connected: cli.IsLoggedIn, samples: &resourceSamples{}}
+		if os.Getenv("STICKER_CATALOG_PHOTOS") == "1" {
+			p.photo = catalogPhoto(account, cli)
+		}
+		panel, err := makePanel(cfg, p)
 		if err != nil {
 			return err
 		}
@@ -151,19 +172,36 @@ func runApp(parent context.Context, state string) error {
 				}
 				batch := make([]bot.Event, 0, len(group))
 				for _, m := range group {
-					event := bot.Event{Key: bot.Key{AccountID: account, ChatID: m.chat, MessageID: m.id}, Private: true, Text: m.text, Attachment: m.attachment}
+					event := bot.Event{Key: bot.Key{AccountID: account, ChatID: m.chat, MessageID: m.id}, Private: true, Text: m.text, TextTooLong: m.textTooLong, Attachment: m.attachment}
+					identity := store.InboundObservation{Bot: account, Chat: m.chat, MessageID: m.id, DisplayName: m.name}
+					if j, err := privateJID(m.chat); err == nil && j.Server == types.DefaultUserServer {
+						identity.Phone = j.User
+					}
+					fresh, err := db.TrackInbound(ctx, identity)
+					if err != nil {
+						report(errors.New("registro de entrada falhou"))
+						continue
+					}
 					if m.size != 0 {
 						event.Video = &bot.Video{Ref: base64.RawStdEncoding.EncodeToString(m.ref), SizeBytes: m.size, MIME: m.mime}
-					} else if m.text != "" || m.attachment != bot.NoAttachment {
-						fresh, err := db.RecordInbound(ctx, account, m.chat, m.id)
-						if err != nil {
-							report(errors.New("registro de entrada falhou"))
-							continue
+					}
+					if !fresh {
+						// A redelivered video with a job can still report the
+						// recorded state. Without a job it must not become a new
+						// simple conversion after an editor or support session:
+						// ask for status instead of silently swallowing it.
+						if m.size != 0 {
+							_, jobErr := db.JobForMessage(ctx, identity.Bot, identity.Chat, identity.MessageID)
+							switch {
+							case jobErr == nil:
+								batch = append(batch, event)
+							case errors.Is(jobErr, store.ErrNotFound):
+								event.Text, event.TextTooLong, event.Video, event.Attachment = "4", false, nil, bot.NoAttachment
+								batch = append(batch, event)
+							default:
+								report(errors.New("consulta de mensagem repetida falhou"))
+							}
 						}
-						if !fresh {
-							continue
-						}
-					} else {
 						continue
 					}
 					batch = append(batch, event)
@@ -209,8 +247,12 @@ func convertSticker(ctx context.Context, src []byte) (bot.Sticker, error) {
 }
 
 func convertStickerWithBrand(ctx context.Context, src []byte, brand media.Branding) (bot.Sticker, error) {
+	return convertStickerFramed(ctx, src, brand, media.FramingPreserve)
+}
+
+func convertStickerFramed(ctx context.Context, src []byte, brand media.Branding, framing media.Framing) (bot.Sticker, error) {
 	ctx, usage := media.WithUsage(ctx)
-	s, err := (media.FFmpeg{Branding: brand}).Convert(ctx, src)
+	s, err := (media.FFmpeg{Branding: brand}).ConvertFramed(ctx, src, framing)
 	if errors.Is(err, media.ErrInput) {
 		err = bot.ErrInvalidMedia
 	}

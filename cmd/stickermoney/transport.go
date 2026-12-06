@@ -32,6 +32,8 @@ type incoming struct {
 	size           int64
 	mime           string
 	attachment     bot.Attachment
+	name           string
+	textTooLong    bool
 }
 
 func incomingMessage(raw any, allowed map[types.JID]bool) (incoming, bool) {
@@ -46,7 +48,7 @@ func incomingMessage(raw any, allowed map[types.JID]bool) (incoming, bool) {
 	if len(evt.Info.ID) > 128 {
 		return incoming{}, false
 	}
-	msg := incoming{chat: j.String(), id: evt.Info.ID, text: strings.TrimSpace(evt.Message.GetConversation())}
+	msg := incoming{chat: j.String(), id: evt.Info.ID, name: evt.Info.PushName, text: strings.TrimSpace(evt.Message.GetConversation())}
 	if msg.text == "" {
 		msg.text = strings.TrimSpace(evt.Message.GetExtendedTextMessage().GetText())
 	}
@@ -77,10 +79,10 @@ func incomingMessage(raw any, allowed map[types.JID]bool) (incoming, bool) {
 			msg.attachment = bot.File
 		}
 	}
-	if len(msg.text) > 512 {
-		msg.text = "menu"
+	if len(msg.text) > bot.SupportTextLimit {
+		msg.text, msg.textTooLong = "", true
 	}
-	return msg, msg.size != 0 || msg.text != "" || msg.attachment != bot.NoAttachment
+	return msg, msg.size != 0 || msg.text != "" || msg.textTooLong || msg.attachment != bot.NoAttachment
 }
 
 func (w whatsappTransport) Download(ctx context.Context, _ bot.Key, video bot.Video, limit int64) ([]byte, error) {

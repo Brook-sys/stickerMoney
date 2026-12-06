@@ -44,6 +44,7 @@ type preview struct {
 	offer    *OfferChange
 	sales    *SalesChange
 	branding *BrandingChange
+	credit   *creditPreview
 }
 
 // Handler handles the root of a dedicated private HTTPS origin. Sessions and
@@ -103,7 +104,11 @@ func New(config Config, store Store) (*Handler, error) {
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	policy := "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	if r.URL.Path == "/users/detail" {
+		policy += "; img-src 'self'"
+	}
+	w.Header().Set("Content-Security-Policy", policy)
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// no-referrer makes browsers send Origin: null on native form POSTs.
@@ -188,6 +193,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.branding(w, r, key, csrf)
 	case "POST /confirm":
 		h.confirm(w, r, key, csrf)
+	case "GET /support", "GET /support/detail", "POST /support/status":
+		h.support(w, r, csrf)
+	case "GET /users", "POST /users/search", "GET /users/detail", "GET /users/photo", "POST /users/credits/preview":
+		h.catalog(w, r, key, csrf)
 	case "GET /metrics":
 		h.metrics(w, r, csrf)
 	case "GET /simulator", "POST /simulator":
@@ -378,6 +387,8 @@ func (h *Handler) render(w http.ResponseWriter, status int, data pageData) {
 	data.PrivateHTTP = h.config.PrivateHTTP
 	data.PaymentMode = paymentModeLabel(h.config.PaymentMode)
 	_, data.BrandingEnabled = h.store.(BrandingStore)
+	_, data.CatalogEnabled = h.store.(CatalogStore)
+	data.SupportEnabled = h.supportEnabled()
 	var buf bytes.Buffer
 	if err := h.page.Execute(&buf, data); err != nil {
 		unavailable(w)

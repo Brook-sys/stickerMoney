@@ -105,6 +105,15 @@ func (c *commerce) ClosePackageMenu(k bot.Key) {
 	delete(c.menus, packageChat{k.AccountID, k.ChatID})
 }
 
+// HasPackageMenu includes stale snapshots so a stale numeric reply is never
+// reinterpreted as a different action.
+func (c *commerce) HasPackageMenu(k bot.Key) bool {
+	c.menusMu.Lock()
+	defer c.menusMu.Unlock()
+	_, ok := c.menus[packageChat{k.AccountID, k.ChatID}]
+	return ok
+}
+
 func (c *commerce) PickPackage(ctx context.Context, k bot.Key, number int) (string, bool, error) {
 	key := packageChat{k.AccountID, k.ChatID}
 	c.menusMu.Lock()

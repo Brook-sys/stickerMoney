@@ -11,7 +11,12 @@ import (
 type FFmpeg struct{ Branding Branding }
 
 func (f FFmpeg) Convert(ctx context.Context, video []byte) (Sticker, error) {
-	return convertMP4(ctx, video, f.Branding)
+	return f.ConvertFramed(ctx, video, FramingPreserve)
+}
+
+// ConvertFramed converts a video with the selected framing and the receiver's branding.
+func (f FFmpeg) ConvertFramed(ctx context.Context, video []byte, framing Framing) (Sticker, error) {
+	return convertMP4(ctx, video, f.Branding, framing)
 }
 
 type Usage struct {

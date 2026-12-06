@@ -51,8 +51,8 @@ func (s *Store) StageMetrics(ctx context.Context, from, to time.Time, limit int)
 	if to.Before(from) || limit < 1 || limit > 10000 {
 		return nil, ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT m.job_id,m.attempt,m.stage,m.profile,m.outcome,m.wall_ns,m.cpu_ns,m.peak_bytes,m.input_bytes,m.output_bytes,m.output_ns,m.at,COALESCE(j.credit,'')
-	 FROM stage_metrics m JOIN jobs j ON j.id=m.job_id WHERE m.at>=? AND m.at<? ORDER BY m.at,m.job_id,m.attempt,m.stage LIMIT ?`, from.UnixMilli(), to.UnixMilli(), limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT m.job_id,m.attempt,m.stage,m.profile,m.outcome,m.wall_ns,m.cpu_ns,m.peak_bytes,m.input_bytes,m.output_bytes,m.output_ns,m.at,CASE WHEN c.job_id IS NOT NULL THEN 'manual' ELSE COALESCE(j.credit,'') END
+	 FROM stage_metrics m JOIN jobs j ON j.id=m.job_id LEFT JOIN manual_job_credits c ON c.job_id=j.id WHERE m.at>=? AND m.at<? ORDER BY m.at,m.job_id,m.attempt,m.stage LIMIT ?`, from.UnixMilli(), to.UnixMilli(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (s *Store) Stats(ctx context.Context, from, to time.Time) (st Stats, err er
 	 refunds AS (SELECT COUNT(*) refunds,COALESCE(SUM(price_cents),0) refunded
 	  FROM orders,range r WHERE refunded_at>0 AND refunded_at>=r.from_ms AND refunded_at<r.to_ms),
 	 outcomes AS (SELECT COUNT(*) FILTER(WHERE state='delivered' AND credit='free') free_deliveries,
-	  COUNT(*) FILTER(WHERE state='delivered' AND credit='paid') paid_deliveries,
+	  COUNT(*) FILTER(WHERE state='delivered' AND credit='paid' AND NOT EXISTS(SELECT 1 FROM manual_job_credits WHERE job_id=jobs.id)) paid_deliveries,
 	  COUNT(*) FILTER(WHERE state='failed') failed, COUNT(*) FILTER(WHERE state='rejected') rejected,
 	  COUNT(*) FILTER(WHERE state='expired') expired FROM jobs,range r WHERE updated_at>=r.from_ms AND updated_at<r.to_ms),
 	 queue AS (SELECT COUNT(*) FILTER(WHERE state='queued') queued, COUNT(*) FILTER(WHERE state='processing') processing,

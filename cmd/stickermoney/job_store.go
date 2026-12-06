@@ -84,7 +84,7 @@ func (a appStore) start(ctx context.Context) error {
 	return nil
 }
 func asBotJob(j store.Job) bot.Job {
-	return bot.Job{ID: fmt.Sprintf("%d:%d", j.ID, j.Attempt), Key: bot.Key{AccountID: j.Bot, ChatID: j.Chat, MessageID: j.MessageID}, Video: bot.Video{Ref: j.InputRef, SizeBytes: j.ReservedBytes}, State: bot.State(j.State), QueuedAt: j.CreatedAt}
+	return bot.Job{ID: fmt.Sprintf("%d:%d", j.ID, j.Attempt), Key: bot.Key{AccountID: j.Bot, ChatID: j.Chat, MessageID: j.MessageID}, Video: bot.Video{Ref: j.InputRef, SizeBytes: j.ReservedBytes, FillSquare: j.FillSquare}, State: bot.State(j.State), QueuedAt: j.CreatedAt}
 }
 func jobFence(id string) (int64, int, error) {
 	a, b, ok := strings.Cut(id, ":")
@@ -107,7 +107,7 @@ func (a appStore) Admit(ctx context.Context, k bot.Key, v bot.Video) (bot.Admiss
 	if v.Ref == "" {
 		reason = "invalid_input"
 	}
-	j, dup, err := a.db.Admit(ctx, store.Admission{Bot: k.AccountID, Chat: k.ChatID, MessageID: k.MessageID, InputRef: v.Ref, ReservedBytes: size, MaxJobs: 120, MaxBytes: 512 << 20, RejectReason: reason})
+	j, dup, err := a.db.Admit(ctx, store.Admission{Bot: k.AccountID, Chat: k.ChatID, MessageID: k.MessageID, InputRef: v.Ref, ReservedBytes: size, MaxJobs: 120, MaxBytes: 512 << 20, RejectReason: reason, FillSquare: v.FillSquare})
 	if err != nil {
 		return bot.Admission{}, err
 	}
@@ -126,7 +126,7 @@ func (a appStore) Admit(ctx context.Context, k bot.Key, v bot.Video) (bot.Admiss
 }
 func (a appStore) Balance(ctx context.Context, k bot.Key) (bot.Credit, error) {
 	b, err := a.db.Balance(ctx, k.AccountID, k.ChatID)
-	return bot.Credit{Free: b.Free, Paid: b.Paid}, err
+	return bot.Credit{Free: b.Free, Paid: b.Paid - b.Manual, Manual: b.Manual}, err
 }
 func (a appStore) Status(ctx context.Context, k bot.Key) (bot.Job, bool, error) {
 	j, err := a.db.ActiveJob(ctx, k.AccountID, k.ChatID)

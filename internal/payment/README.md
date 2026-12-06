@@ -6,6 +6,14 @@ Construct `NewMercadoPago` explicitly with an access token and a Webhook secret.
 
 Checkout preferences do not restrict payment methods in sandbox or production. Mercado Pago determines which methods are eligible for a given checkout. `Payment.Method` comes from the authenticated `GET /v1/payments/{id}` response, not from the webhook. Confirm actual options before promising a particular method to buyers.
 
+## Hosted Checkout Pro Orders sandbox
+
+`NewMercadoPagoOrders(config, merchantID)` is a separate adapter for Brazilian sandbox Checkout Pro Orders (`POST /v1/orders`, `GET /v1/orders/{id}`). Set `Sandbox` and use the dashboard's **test** credential. A test credential can start with `APP_USR-`; that prefix does not identify the environment. A misconfigured credential may still send a create request, but the adapter will never return a link for a live order. Configure the `order` webhook topic in the dashboard and leave the Orders adapter's `NotificationURL` empty.
+
+The adapter requires an `ORDTST` ID, `BRA`/`BRL`, the configured `user_id`, and `online`/`manual`; it rejects `live_mode: true` but accepts its absence. It only returns the observed Brazilian hosted redirect format with the order ID in the query. Orders send `smord_` plus the local reference to the provider to keep legacy numeric payment notifications from being matched to these Orders; only authenticated Orders GET responses are allowed to remove that prefix. The Orders ID is both the checkout ID and the payment snapshot's resource ID. Create requests reuse a deterministic idempotency key for the same reference; this does not guarantee retention or recovery of unknown orders.
+
+Only a `processed`/`accredited` order with an exact paid total and distinct, fully paid `processed`/`accredited` payment transactions matching that total yields `approved`. Ambiguous or mixed attempts fail closed. Possible reversals return `ErrOrdersReversalReview`: do not grant credits or automatically record a full refund, revoke credits, or assume the case is settled. Review them manually, including orders previously credited. The settled hosted response and reversal cases are covered by fixtures here, not by an end-to-end hosted payment test.
+
 ## Processing contract
 
 1. Call `NotificationID` on the original POST. It authenticates the signed query `data.id`, `x-request-id` when present, and the verbatim `ts` with HMAC-SHA256. The notification body is ignored, and the webhook does not directly alter a payment.

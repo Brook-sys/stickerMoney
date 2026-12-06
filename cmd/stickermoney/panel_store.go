@@ -16,8 +16,35 @@ import (
 	"github.com/Brook-sys/stickerMoney/internal/store"
 )
 
+type panelWithSupport struct {
+	panelStore
+	admin.SupportStore
+}
+
+type panelPhoto struct{ p panelStore }
+
+type panelWithPhoto struct {
+	panelStore
+	panelPhoto
+}
+
+type panelWithSupportAndPhoto struct {
+	panelWithSupport
+	panelPhoto
+}
+
 func makePanel(cfg settings, p panelStore) (*admin.Handler, error) {
-	return admin.New(admin.Config{Username: "admin", Password: cfg.adminPassword, Origin: cfg.adminOrigin, BehindTLSProxy: true, PrivateHTTP: cfg.adminPrivate, PaymentMode: cfg.provider}, p)
+	var source admin.Store = p
+	if os.Getenv("STICKER_SUPPORT_INBOX") == "1" {
+		withSupport := panelWithSupport{panelStore: p, SupportStore: p.db}
+		source = withSupport
+		if p.photo != nil {
+			source = panelWithSupportAndPhoto{withSupport, panelPhoto{p}}
+		}
+	} else if p.photo != nil {
+		source = panelWithPhoto{p, panelPhoto{p}}
+	}
+	return admin.New(admin.Config{Username: "admin", Password: cfg.adminPassword, Origin: cfg.adminOrigin, BehindTLSProxy: true, PrivateHTTP: cfg.adminPrivate, PaymentMode: cfg.provider, EnableCreditWrites: os.Getenv("STICKER_ADMIN_CREDIT_WRITES") == "1"}, source)
 }
 
 // runPanel previews the isolated simulated database without a WhatsApp session.
@@ -50,6 +77,9 @@ func runPanel(ctx context.Context, state string) error {
 		return err
 	}
 	defer db.Close()
+	if err := db.EnsureSupportSchema(ctx); err != nil {
+		return err
+	}
 	if err := (appStore{db: db}).start(ctx); err != nil {
 		return err
 	}
@@ -77,7 +107,30 @@ type panelStore struct {
 	workers   int
 	connected func() bool
 	samples   *resourceSamples
+	photo     func(context.Context, string, string) ([]byte, string, error)
 }
+
+func (p panelStore) ListCatalogUsers(ctx context.Context, q store.CatalogQuery) (store.CatalogPage, error) {
+	return p.db.ListCatalogUsers(ctx, q)
+}
+
+func (p panelStore) GetCatalogUser(ctx context.Context, id int64) (store.CatalogDetail, error) {
+	return p.db.GetCatalogUser(ctx, id)
+}
+
+func (p panelStore) ApplyCreditAdjustment(ctx context.Context, a store.CreditAdjustment) (store.CreditAudit, error) {
+	return p.db.ApplyCreditAdjustment(ctx, a)
+}
+
+func (photo panelPhoto) CatalogPhoto(ctx context.Context, id int64) ([]byte, string, error) {
+	p := photo.p
+	account, chat, err := p.db.CatalogPhotoTarget(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	return p.photo(ctx, account, chat)
+}
+
 type resourceSamples struct {
 	mu   sync.Mutex
 	last capacity.Snapshot

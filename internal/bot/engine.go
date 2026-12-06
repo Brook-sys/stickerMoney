@@ -18,6 +18,8 @@ type Config struct {
 	CallTimeout           time.Duration
 	QueueTTL, DelayNotice time.Duration
 	Support               string
+	SaveSupport           func(context.Context, Key, string) (int64, error)
+	Advanced              bool
 	// OnError receives fixed operational categories from workers. It must be
 	// safe for concurrent calls and return promptly.
 	OnError func(error)
@@ -45,7 +47,9 @@ type Engine struct {
 	stopping  atomic.Bool
 	// A bounded lock set orders acknowledgements and notices against the
 	// send boundary without holding locks across media network or conversion.
-	chats [64]chan struct{}
+	chats         [64]chan struct{}
+	interactiveMu sync.Mutex
+	interactive   map[interactiveKey]interactiveSession
 }
 
 func New(cfg Config, store Store, transport Transport, converter Converter, shop Shop) (*Engine, error) {

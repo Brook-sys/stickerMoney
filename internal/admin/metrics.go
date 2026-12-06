@@ -25,6 +25,10 @@ type pageData struct {
 	PrivateHTTP                 bool
 	PaymentMode                 string
 	BrandingEnabled             bool
+	CatalogEnabled              bool
+	SupportEnabled              bool
+	Catalog                     catalogView
+	CreditPreview               *creditPreview
 	Branding                    BrandingSettings
 	BrandingChange              *BrandingChange
 	Title, Mode, CSRF, Message  string
