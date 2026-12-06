@@ -112,7 +112,23 @@ func TestMercadoPagoTestIsIsolated(t *testing.T) {
 	}
 	env["STICKER_ACCEPT_PUBLIC"] = "1"
 	if _, err := config(t.TempDir(), read); err == nil {
-		t.Fatal("allowed public admission with live Orders")
+		t.Fatal("accepted a public flag and an allowlist together for live Orders")
+	}
+	delete(env, "STICKER_ALLOWED_CHATS")
+	if live, err := config(t.TempDir(), read); err != nil || !live.mpOrders || len(live.allowed) != 0 {
+		t.Fatalf("public live Orders not enabled: %v", err)
+	}
+	delete(env, "STICKER_ENABLE_REAL_PAYMENTS")
+	if _, err := config(t.TempDir(), read); err == nil {
+		t.Fatal("allowed public live Orders without explicit payment opt-in")
+	}
+	env["STICKER_PAYMENT"] = "fake"
+	delete(env, "STICKER_MP_API")
+	for _, allowlist := range []string{"", "12345@lid"} {
+		env["STICKER_ALLOWED_CHATS"] = allowlist
+		if _, err := config(t.TempDir(), read); err == nil {
+			t.Fatal("allowed public fake payments")
+		}
 	}
 }
 

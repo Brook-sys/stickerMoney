@@ -34,7 +34,8 @@ func config(state string, getenv func(string) string) (settings, error) {
 			c.allowed[j] = true
 		}
 	}
-	if len(c.allowed) == 0 && getenv("STICKER_ACCEPT_PUBLIC") != "1" {
+	public := getenv("STICKER_ACCEPT_PUBLIC") == "1"
+	if len(c.allowed) == 0 && !public {
 		return c, errors.New("configure STICKER_ALLOWED_CHATS ou confirme STICKER_ACCEPT_PUBLIC=1")
 	}
 	if v := getenv("STICKER_WORKERS"); v != "" {
@@ -67,8 +68,8 @@ func config(state string, getenv func(string) string) (settings, error) {
 	switch c.provider {
 	case "off":
 	case "fake":
-		if len(c.allowed) == 0 {
-			return c, errors.New("simulação de créditos exige lista de chats de teste")
+		if len(c.allowed) == 0 || public {
+			return c, errors.New("simulação de créditos exige lista de chats de teste e admissão fechada")
 		}
 	case payment.ProviderMercadoPago, payment.ProviderMercadoPagoTest:
 		if c.provider == payment.ProviderMercadoPago && getenv("STICKER_ENABLE_REAL_PAYMENTS") != "1" {
@@ -77,8 +78,11 @@ func config(state string, getenv func(string) string) (settings, error) {
 		if c.provider == payment.ProviderMercadoPagoTest && (getenv("STICKER_ENABLE_REAL_PAYMENTS") == "1" || getenv("STICKER_ACCEPT_PUBLIC") == "1") {
 			return c, errors.New("Mercado Pago de teste não permite Pix real nem admissão pública")
 		}
-		if len(c.allowed) == 0 {
-			return c, errors.New("Mercado Pago exige lista de chats autorizados")
+		if public && (c.provider != payment.ProviderMercadoPago || getenv("STICKER_MP_API") != "orders" || len(c.allowed) != 0) {
+			return c, errors.New("admissão pública com pagamento exige Orders de produção e lista de chats vazia")
+		}
+		if !public && len(c.allowed) == 0 {
+			return c, errors.New("Mercado Pago com admissão fechada exige lista de chats autorizados")
 		}
 		if c.mpToken, err = secret(getenv, "STICKER_MP_TOKEN"); err != nil {
 			return c, err
@@ -102,9 +106,6 @@ func config(state string, getenv func(string) string) (settings, error) {
 	case "orders":
 		if c.provider != payment.ProviderMercadoPagoTest && c.provider != payment.ProviderMercadoPago {
 			return c, errors.New("STICKER_MP_API=orders exige um modo Mercado Pago")
-		}
-		if getenv("STICKER_ACCEPT_PUBLIC") == "1" {
-			return c, errors.New("Checkout Pro via Orders exige admissão fechada")
 		}
 		c.mpOrders = true
 	default:
