@@ -19,14 +19,15 @@ import (
 )
 
 type commerce struct {
-	db        *store.Store
-	provider  string
-	collector string
-	gateway   payment.Gateway
-	legacy    payment.Gateway // Reconciles existing Preferences links only when Orders is active.
-	slots     chan struct{}
-	menusMu   sync.Mutex
-	menus     map[packageChat]packageMenu
+	db              *store.Store
+	provider        string
+	collector       string
+	gateway         payment.Gateway
+	legacy          payment.Gateway // Reconciles existing Preferences links only when Orders is active.
+	slots           chan struct{}
+	confirmPurchase func(context.Context, store.Order) error
+	menusMu         sync.Mutex
+	menus           map[packageChat]packageMenu
 }
 
 type packageChat struct{ account, chat string }
@@ -246,30 +247,47 @@ func fakePrompt(o store.Order) string {
 }
 
 func (c *commerce) apply(ctx context.Context, p payment.Payment) error {
+	_, err := c.applyPayment(ctx, p)
+	return err
+}
+
+// applyPayment returns the original order only on the first committed credit grant.
+func (c *commerce) applyPayment(ctx context.Context, p payment.Payment) (*store.Order, error) {
 	switch p.Status {
 	case payment.StatusApproved, payment.StatusRefunded, payment.StatusChargedBack:
 	default:
-		return nil
+		return nil, nil
 	}
 	o, err := c.db.GetOrder(ctx, p.ExternalReference)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if (isMercadoPago(c.provider) && (c.collector == "" || p.CollectorID != c.collector)) || p.ID == "" || o.Provider != c.provider || p.AmountCents != o.PriceCents || p.Currency != o.Currency {
-		return store.ErrPaymentMismatch
+		return nil, store.ErrPaymentMismatch
+	}
+	if p.Status == payment.StatusApproved && p.RefundedCents != 0 {
+		return nil, store.ErrPaymentMismatch
 	}
 	change := store.Payment{OrderID: o.ID, Provider: o.Provider, ProviderRef: p.ID, Currency: p.Currency, AmountCents: p.AmountCents}
-	switch p.Status {
-	case payment.StatusApproved:
-		if p.RefundedCents != 0 {
-			return store.ErrPaymentMismatch
-		}
-		return c.db.ApplyVerified(ctx, change, false)
-	case payment.StatusRefunded, payment.StatusChargedBack:
-		return c.db.ApplyVerified(ctx, change, true)
+	granted, err := c.db.ApplyVerified(ctx, change, p.Status != payment.StatusApproved)
+	if err != nil || !granted {
+		return nil, err
 	}
-	return nil
+	return &o, nil
 }
+func purchaseConfirmation(account string, send func(context.Context, bot.Key, string) error) func(context.Context, store.Order) error {
+	return func(ctx context.Context, order store.Order) error {
+		if account == "" || order.Bot != account {
+			return errors.New("pedido pertence a outra conta do bot")
+		}
+		unit := "créditos"
+		if order.Credits == 1 {
+			unit = "crédito"
+		}
+		return send(ctx, bot.Key{AccountID: account, ChatID: order.Chat}, fmt.Sprintf("✅ Compra de *%d %s* realizada com sucesso!\n\nDigite *2* para conferir seu saldo.", order.Credits, unit))
+	}
+}
+
 func reconcilePayment(ctx context.Context, state, id string) error {
 	if id == "" {
 		return errors.New("informe -payment-id com o ID do pagamento ou da order do provedor")
@@ -353,7 +371,8 @@ func (c *commerce) webhook(w http.ResponseWriter, r *http.Request) {
 	if p.Status == payment.StatusPending {
 		testLog("pagamento pendente; nenhum crédito concedido")
 	}
-	if err := c.apply(r.Context(), p); err != nil {
+	order, err := c.applyPayment(r.Context(), p)
+	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -366,8 +385,18 @@ func (c *commerce) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "tente mais tarde", http.StatusServiceUnavailable)
 		return
 	}
-	if p.Status == payment.StatusApproved {
+	if order != nil {
 		testLog("pagamento aprovado conciliado")
+		if c.confirmPurchase != nil {
+			// After the commit, an HTTP disconnect must not cancel the send.
+			// Do not retry an uncertain WhatsApp send on payment replay.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+			err := c.confirmPurchase(ctx, *order)
+			cancel()
+			if err != nil {
+				report(errors.New("créditos concedidos; não foi possível confirmar o envio da mensagem de compra"))
+			}
+		}
 	}
 	w.WriteHeader(http.StatusOK)
 }

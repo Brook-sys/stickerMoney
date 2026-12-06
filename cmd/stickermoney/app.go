@@ -92,6 +92,8 @@ func runApp(parent context.Context, state string) error {
 	engineCfg.Observe = repo.observe
 	engineCfg.Support = os.Getenv("STICKER_SUPPORT")
 	transport := whatsappTransport{client: cli}
+	account := device.ID.ToNonAD().String()
+	shop.confirmPurchase = purchaseConfirmation(account, transport.SendText)
 	engine, err := bot.New(engineCfg, repo, transport, bot.ConvertFunc(func(ctx context.Context, src []byte) (bot.Sticker, error) {
 		brand, err := db.StickerBranding(ctx)
 		if err != nil {
@@ -135,7 +137,6 @@ func runApp(parent context.Context, state string) error {
 	case <-time.After(30 * time.Second):
 		return errors.New("WhatsApp não confirmou a sessão em 30 segundos")
 	}
-	account := device.ID.ToNonAD().String()
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = engine.Run(ctx) })
 	wg.Go(func() {

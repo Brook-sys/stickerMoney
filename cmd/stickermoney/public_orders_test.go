@@ -98,6 +98,23 @@ func TestPublicOrdersCheckoutAndSignedApproval(t *testing.T) {
 	}
 	shop := &commerce{db: db, provider: payment.ProviderMercadoPago, collector: collector, gateway: gateway, legacy: legacy, slots: make(chan struct{}, 4)}
 	transport := &chatCapture{}
+	var receipts []bot.Key
+	shop.confirmPurchase = purchaseConfirmation(account, func(ctx context.Context, key bot.Key, text string) error {
+		i := len(receipts)
+		if i >= len(buyers) || key.ChatID != buyers[i].chat || key.AccountID != account || key.MessageID != "" ||
+			!strings.Contains(text, fmt.Sprintf("Compra de *%d créditos* realizada com sucesso", buyers[i].credits)) {
+			t.Fatalf("unexpected confirmation %v: %q", key, text)
+		}
+		balance, err := db.Balance(ctx, account, key.ChatID)
+		if err != nil || balance.Paid != buyers[i].credits {
+			t.Fatalf("confirmation before credit commit: %+v, %v", balance, err)
+		}
+		receipts = append(receipts, key)
+		if i == 1 {
+			return fmt.Errorf("fixture: uncertain send")
+		}
+		return nil
+	})
 	engine, err := bot.New(bot.DefaultConfig(), appStore{db: db}, transport,
 		bot.ConvertFunc(func(context.Context, []byte) (bot.Sticker, error) { return bot.Sticker{}, nil }), shop)
 	if err != nil {
@@ -141,7 +158,7 @@ func TestPublicOrdersCheckoutAndSignedApproval(t *testing.T) {
 			t.Fatalf("%s: %s balance = %+v, err=%v; want %d paid credits", stage, b.chat, balance, err, paid)
 		}
 	}
-	post := func(index int, requestID string, signed bool, wantCode, wantLookups int) {
+	post := func(index int, requestID string, signed bool, wantCode, wantLookups, wantReceipts int) {
 		t.Helper()
 		b := &buyers[index]
 		const ts = "1700000000"
@@ -154,22 +171,22 @@ func TestPublicOrdersCheckoutAndSignedApproval(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		shop.webhook(w, r)
-		if w.Code != wantCode || b.lookups != wantLookups {
-			t.Fatalf("%s for %s: HTTP %d (want %d), %d lookups (want %d)", requestID, b.chat, w.Code, wantCode, b.lookups, wantLookups)
+		if w.Code != wantCode || b.lookups != wantLookups || len(receipts) != wantReceipts {
+			t.Fatalf("%s for %s: HTTP %d (want %d), %d lookups (want %d), %d confirmations (want %d)", requestID, b.chat, w.Code, wantCode, b.lookups, wantLookups, len(receipts), wantReceipts)
 		}
 	}
 	for i := range buyers {
 		assertLedger("after checkout", i, store.OrderPending, 0)
-		post(i, "pending", true, http.StatusOK, 1)
+		post(i, "pending", true, http.StatusOK, 1, 0)
 		assertLedger("after pending notification", i, store.OrderPending, 0)
 	}
 	for i, b := range buyers {
 		buyers[i].approved = true
-		post(i, "unsigned-approval", false, http.StatusUnauthorized, 1)
+		post(i, "unsigned-approval", false, http.StatusUnauthorized, 1, i)
 		assertLedger("after unsigned approval", i, store.OrderPending, 0)
-		post(i, "approval", true, http.StatusOK, 2)
+		post(i, "approval", true, http.StatusOK, 2, i+1)
 		assertLedger("after approval", i, store.OrderPaid, b.credits)
-		post(i, "approval", true, http.StatusOK, 3)
+		post(i, "approval", true, http.StatusOK, 3, i+1)
 		assertLedger("after replay", i, store.OrderPaid, b.credits)
 		if i == 0 {
 			assertLedger("after the other chat's approval and replay", 1, store.OrderPending, 0)

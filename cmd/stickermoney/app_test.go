@@ -148,7 +148,7 @@ func TestReversalBeforeApprovalDoesNotGrant(t *testing.T) {
 	}
 	p := store.Payment{OrderID: o.ID, Provider: o.Provider, ProviderRef: "payment", Currency: o.Currency, AmountCents: o.PriceCents}
 	for _, reversed := range []bool{true, false, true} {
-		if err := db.ApplyVerified(t.Context(), p, reversed); err != nil {
+		if _, err := db.ApplyVerified(t.Context(), p, reversed); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -308,8 +308,8 @@ func (s *Store) ConfirmPayment(ctx context.Context, p Payment) (o Order, err err
 
 // ApplyVerified atomically binds an authenticated payment and applies its terminal
 // state. A refund seen before approval blocks delayed approval of that payment.
-func (s *Store) ApplyVerified(ctx context.Context, p Payment, reversed bool) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+func (s *Store) ApplyVerified(ctx context.Context, p Payment, reversed bool) (granted bool, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
 		o, err := scanOrder(tx.QueryRowContext(ctx, `SELECT `+orderColumns+ordersFrom+`WHERE o.id=?`, p.OrderID))
 		if err != nil {
 			return err
@@ -348,8 +348,10 @@ func (s *Store) ApplyVerified(ctx context.Context, p Payment, reversed bool) err
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE orders SET state='paid',paid_at=? WHERE id=?`, at, o.ID)
+		granted = err == nil
 		return err
 	})
+	return granted && err == nil, err
 }
 
 // ApplyPayment is an alias for ConfirmPayment.
