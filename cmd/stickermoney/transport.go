@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/Brook-sys/stickerMoney/internal/bot"
 	"github.com/Brook-sys/stickerMoney/internal/media"
@@ -116,7 +117,7 @@ func (w whatsappTransport) SendText(ctx context.Context, key bot.Key, text strin
 }
 
 func (w whatsappTransport) SendSticker(ctx context.Context, key bot.Key, s bot.Sticker) (bot.SendResult, error) {
-	send, err := w.prepare(ctx, key.ChatID, media.Sticker{WebP: s.WebP, Opus: s.Opus, Seconds: s.Seconds, Cut: s.Cut})
+	send, err := w.prepare(ctx, key.ChatID, media.Sticker{WebP: s.WebP, Opus: s.Opus, Seconds: s.Seconds, AudioSeconds: s.AudioSeconds, Cut: s.Cut})
 	if err != nil {
 		return bot.SendResult{Delivery: bot.NotSent}, err
 	}
@@ -136,7 +137,7 @@ func (w whatsappTransport) download(ctx context.Context, ref []byte) ([]byte, er
 	}
 	data, err := w.client.Download(ctx, &v)
 	if err != nil {
-		return nil, errors.New("download do vídeo falhou")
+		return nil, bot.MediaFault{Stage: "download", Code: "video_download_failed"}
 	}
 	if len(data) == 0 || len(data) > media.MaxInput {
 		return nil, media.ErrInput
@@ -163,16 +164,19 @@ func (w whatsappTransport) prepare(ctx context.Context, chat string, s media.Sti
 	}
 	image, err := w.client.Upload(ctx, s.WebP, whatsmeow.MediaImage)
 	if err != nil {
-		return nil, errors.New("upload da figurinha falhou")
+		return nil, bot.MediaFault{Stage: "upload", Code: "webp_upload_failed"}
 	}
 	audio, err := w.client.Upload(ctx, s.Opus, whatsmeow.MediaAudio)
 	if err != nil {
-		return nil, errors.New("upload do áudio falhou")
+		return nil, bot.MediaFault{Stage: "upload", Code: "opus_upload_failed"}
 	}
 	payload := soundMessage(image, audio, s.Seconds)
+	if s.AudioSeconds > 0 {
+		payload = soundMessageAt(image, audio, s.AudioSeconds, time.Now())
+	}
 	return func(ctx context.Context) error {
 		if _, err := w.client.SendMessage(ctx, j, payload); err != nil {
-			return errors.New("envio da figurinha incerto")
+			return bot.MediaFault{Stage: "send", Code: "delivery_unconfirmed"}
 		}
 		return nil
 	}, nil

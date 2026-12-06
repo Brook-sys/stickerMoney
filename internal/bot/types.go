@@ -44,11 +44,24 @@ type Video struct {
 }
 
 type Sticker struct {
-	WebP, Opus []byte
-	Seconds    float64
-	Cut        bool
-	Stats      *ConversionStats
+	WebP, Opus   []byte
+	Seconds      float64
+	Cut          bool
+	Stats        *ConversionStats
+	AudioSeconds float64
+	Diagnostics  []MediaDiagnostic
 }
+
+// MediaDiagnostic is adapter-generated; Detail must not contain identifiers,
+// raw errors, or user-controlled text.
+type MediaDiagnostic struct {
+	Stage, Code, Severity, Detail string
+}
+
+// MediaFault supplies a controlled diagnostic for a transport failure.
+type MediaFault struct{ Stage, Code string }
+
+func (f MediaFault) Error() string { return f.Stage + ": " + f.Code }
 
 // ConversionStats is optional, including each measurement independently.
 // CPUTime is total CPU time, not wall time; PeakBytes is peak RSS where known.
@@ -70,6 +83,7 @@ type Observation struct {
 	OutputSeconds                                  float64
 	Cut                                            bool
 	Stats                                          *ConversionStats
+	Diagnostics                                    []MediaDiagnostic
 }
 
 type Converter interface {

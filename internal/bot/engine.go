@@ -20,6 +20,7 @@ type Config struct {
 	Support               string
 	SaveSupport           func(context.Context, Key, string) (int64, error)
 	Advanced              bool
+	MediaCompatibility    bool
 	// OnError receives fixed operational categories from workers. It must be
 	// safe for concurrent calls and return promptly.
 	OnError func(error)

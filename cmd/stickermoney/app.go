@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -105,10 +106,12 @@ func runApp(parent context.Context, state string) error {
 	account := device.ID.ToNonAD().String()
 	shop.confirmPurchase = purchaseConfirmation(account, transport.SendText)
 	transparent := os.Getenv("STICKER_TRANSPARENT_STICKERS") == "1"
+	compatible := os.Getenv("STICKER_MEDIA_COMPATIBILITY") == "1"
+	engineCfg.MediaCompatibility = compatible
 	engine, err := bot.New(engineCfg, repo, transport, bot.FramedConvertFunc(func(ctx context.Context, src []byte, fillSquare bool) (bot.Sticker, error) {
 		brand, err := db.StickerBranding(ctx)
 		if err != nil {
-			return bot.Sticker{}, fmt.Errorf("não foi possível carregar a marca da figurinha: %w", err)
+			return bot.Sticker{}, bot.MediaFault{Stage: "setup", Code: "branding_unavailable"}
 		}
 		framing := media.FramingPreserve
 		if fillSquare {
@@ -116,7 +119,7 @@ func runApp(parent context.Context, state string) error {
 		} else if !transparent {
 			framing = media.FramingLegacy
 		}
-		return convertStickerFramed(ctx, src, brand.Branding, framing)
+		return convertWithProfile(ctx, src, brand.Branding, framing, compatible)
 	}), shop)
 	if err != nil {
 		return err
@@ -251,12 +254,24 @@ func convertStickerWithBrand(ctx context.Context, src []byte, brand media.Brandi
 }
 
 func convertStickerFramed(ctx context.Context, src []byte, brand media.Branding, framing media.Framing) (bot.Sticker, error) {
+	return convertWithProfile(ctx, src, brand, framing, false)
+}
+
+func convertWithProfile(ctx context.Context, src []byte, brand media.Branding, framing media.Framing, compatible bool) (bot.Sticker, error) {
 	ctx, usage := media.WithUsage(ctx)
-	s, err := (media.FFmpeg{Branding: brand}).ConvertFramed(ctx, src, framing)
+	s, err := (media.FFmpeg{Branding: brand, Compatible: compatible}).ConvertFramed(ctx, src, framing)
 	if errors.Is(err, media.ErrInput) {
 		err = bot.ErrInvalidMedia
 	}
-	out := bot.Sticker{WebP: s.WebP, Opus: s.Opus, Seconds: s.Seconds, Cut: s.Cut}
+	out := bot.Sticker{WebP: s.WebP, Opus: s.Opus, Seconds: s.Seconds, Cut: s.Cut, AudioSeconds: s.AudioSeconds}
+	for _, d := range s.Diagnostics {
+		detail, _ := json.Marshal(struct {
+			media.Metadata
+			InputBytes int  `json:"input_bytes,omitempty"`
+			ExitCode   *int `json:"exit_code,omitempty"`
+		}{s.Metadata, len(src), d.ExitCode})
+		out.Diagnostics = append(out.Diagnostics, bot.MediaDiagnostic{Stage: d.Stage, Code: d.Code, Severity: d.Severity, Detail: string(detail)})
+	}
 	if usage.PeakRSSBytes > 0 {
 		out.Stats = &bot.ConversionStats{CPUTime: &usage.CPU, PeakBytes: &usage.PeakRSSBytes}
 	}

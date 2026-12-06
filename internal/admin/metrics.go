@@ -26,6 +26,8 @@ type pageData struct {
 	PaymentMode                 string
 	BrandingEnabled             bool
 	CatalogEnabled              bool
+	DiagnosticsEnabled          bool
+	Diagnostics                 diagnosticView
 	SupportEnabled              bool
 	Catalog                     catalogView
 	CreditPreview               *creditPreview

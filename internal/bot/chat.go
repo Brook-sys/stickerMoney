@@ -79,6 +79,8 @@ func (e *Engine) valid(v Video) bool {
 	switch strings.TrimSpace(mime) {
 	case "video/mp4", "video/quicktime", "application/octet-stream", "":
 		return true
+	case "video/webm", "video/x-matroska", "video/x-msvideo", "video/avi", "video/mpeg", "video/mp2t", "video/ogg", "video/x-flv", "video/3gpp", "video/3gpp2", "application/ogg":
+		return e.cfg.MediaCompatibility
 	default:
 		return false
 	}

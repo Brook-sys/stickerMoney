@@ -1,4 +1,16 @@
-# Operação experimental
+# Operação
+
+## Boas-vindas de anúncios
+
+A frase “Olá! Posso ter mais informações sobre isso?” aciona uma apresentação com o teste grátis e uma prévia dos pacotes ativos. Nada é comprado até o usuário abrir a loja e escolher um pacote. Na campanha atual, os preços vigentes são metade dos preços anteriores: a mensagem mostra o dobro riscado, sem modificar a loja nem o checkout. Sem data definida, não anuncia prazo. Para configurar uma campanha com prazo e referências explícitas, use `STICKER_AD_PROMO_UNTIL` com prazo RFC3339 (incluindo fuso) e `STICKER_AD_PROMO_PRICES` com `créditos:preço_anterior:preço_atual` em centavos, separados por vírgula (exemplo de formato: `5:500:299`). Use apenas preços anteriores efetivamente praticados. O desconto só aparece antes do prazo e se o preço ativo do pacote corresponder ao preço promocional informado. Essas variáveis só controlam a mensagem: programe o fim da oferta separadamente caso os preços também devam mudar. Fora da promoção, a mensagem mostra os preços vigentes sem desconto riscado.
+
+## Diagnósticos de figurinhas e piloto de compatibilidade
+
+No menu privado **Diagnósticos** (`/diagnostics`), filtre por período, gravidade, código e estágio (por exemplo `probe`, `webp`, `opus`, `audio_check`, `metadata`, `download`, `upload` ou `send`). A tela mostra até 200 registros por consulta, correlacionados por ID interno de job e tentativa. Os diagnósticos incluem códigos de causa e, quando disponíveis, contêiner, codecs, geometria, rotação, áudio, duração e tamanhos. Não armazenam telefone, mídia, texto do usuário, links nem mensagens brutas do FFmpeg. São gravados após a conclusão do job; falha no banco ou interrupção antes da observação pode deixar lacunas. Registros vencem após 30 dias e são removidos na próxima abertura do banco ou gravação de diagnóstico.
+
+`STICKER_MEDIA_COMPATIBILITY=1` ativa o perfil piloto no bot. Com a flag desligada, continuam valendo o perfil e o envio anteriores; o catálogo continua coletando diagnósticos. O piloto detecta contêineres de uma lista fechada, tenta qualidade WebP menor se exceder o orçamento, decodifica localmente o Ogg/Opus antes de enviar e inclui a referência do áudio no EXIF da figurinha. São mantidos os limites de 16 MB de entrada, 5 s de saída, 500.000 bytes para WebP (estritamente abaixo) e 25 s por conversão. O perfil ainda exige trilhas de vídeo e áudio. Arquivos enviados como documento não entram no fluxo de vídeo.
+
+Faça backup consistente antes de aplicar a migração do catálogo. Para voltar apenas o perfil, desligue a flag; para rodar uma versão que não reconhece a migração, restaure o backup em um volume separado. Antes de abrir o piloto, valide amostras no aparelho e no WhatsApp Web. Aceitação do envio e decodificação local não comprovam reprodução no aparelho, e o cliente não informa ao bot se o som de uma figurinha tocou. experimental
 
 O bot, a fila SQLite, o painel e a loja podem ser exercitados antes de validar a figurinha em aparelhos reais. **Mantenha pagamentos reais desligados durante essa validação.** O transporte usa uma integração não oficial; não use o número principal nem aceite clientes nesta fase.
 

@@ -8,7 +8,10 @@ import (
 )
 
 // FFmpeg is the default replaceable converter, not part of WhatsApp transport.
-type FFmpeg struct{ Branding Branding }
+type FFmpeg struct {
+	Branding   Branding
+	Compatible bool // Opt-in wider input profile and stricter sound packaging.
+}
 
 func (f FFmpeg) Convert(ctx context.Context, video []byte) (Sticker, error) {
 	return f.ConvertFramed(ctx, video, FramingPreserve)
@@ -16,7 +19,7 @@ func (f FFmpeg) Convert(ctx context.Context, video []byte) (Sticker, error) {
 
 // ConvertFramed converts a video with the selected framing and the receiver's branding.
 func (f FFmpeg) ConvertFramed(ctx context.Context, video []byte, framing Framing) (Sticker, error) {
-	return convertMP4(ctx, video, f.Branding, framing)
+	return convertMP4(ctx, video, f.Branding, framing, f.Compatible)
 }
 
 type Usage struct {

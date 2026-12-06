@@ -150,6 +150,71 @@ func checkStickerEXIF(t *testing.T, exif []byte) {
 	}
 }
 
+func TestAddSoundMetadata(t *testing.T) {
+	b := Branding{Package: "Meu álbum", Author: "Equipe", Mark: "marcado"}
+	legacyEXIF, err := stickerEXIF(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const packID = "644762a4c7359512a57af9eb0f9ea24b"
+	const legacyJSON = `{"sticker-pack-id":"` + packID + `","sticker-pack-name":"Meu álbum","sticker-pack-publisher":"Equipe","emojis":[]}`
+	if string(legacyEXIF[:22]) != "II*\x00\x08\x00\x00\x00\x01\x00AW\x07\x00\x85\x00\x00\x00\x16\x00\x00\x00" || string(legacyEXIF[22:]) != legacyJSON {
+		t.Fatalf("branding-only EXIF changed: %x", legacyEXIF)
+	}
+	body := appendWebPChunk(nil, "VP8X", []byte{0x0a, 0, 0, 0, 255, 1, 0, 255, 1, 0})
+	body = appendWebPChunk(body, "ANIM", make([]byte, 6))
+	body = appendWebPChunk(body, "ANMF", make([]byte, 16))
+	original := makeWebP(appendWebPChunk(body, "EXIF", legacyEXIF))
+	// The helper is deliberately codec-agnostic; these bytes (not a complete
+	// Ogg stream) make it easy to independently verify the exact digest.
+	opus := []byte("OggS\x00OpusHead\x01")
+	got, err := AddSoundMetadata(original, opus, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames, exif := splitSticker(t, got)
+	oldFrames, oldEXIF := splitSticker(t, original)
+	if !bytes.Equal(frames, oldFrames) || !bytes.Equal(oldEXIF, legacyEXIF) || !bytes.Equal(got[12:12+len(body)], body) {
+		t.Fatal("expected EXIF replacement without modifying the input or animation chunks")
+	}
+	const headerSize = 26
+	if len(exif) <= headerSize || string(exif[:14]) != "MM\x00*\x00\x00\x00\x08\x00\x01WA\x00\x07" ||
+		binary.BigEndian.Uint32(exif[14:]) != uint32(len(exif)-headerSize) ||
+		binary.BigEndian.Uint32(exif[18:]) != headerSize || binary.BigEndian.Uint32(exif[22:]) != 0 {
+		t.Fatalf("wrong sound EXIF TIFF header: %x", exif)
+	}
+	const hash = `jxjcsl5uQbX90c68/TJGp7NBulKEZd8UF4Wwyaei+IE=`
+	if want := legacyJSON[:len(legacyJSON)-1] + `,"sound-sha256":"` + hash + `"}`; string(exif[headerSize:]) != want {
+		t.Fatalf("wrong sound JSON: %s", exif[headerSize:])
+	}
+	retagged, err := AddSoundMetadata(got, opus, b)
+	if err != nil || !bytes.Equal(got, retagged) {
+		t.Fatalf("tagging with the same inputs was not idempotent: %v", err)
+	}
+}
+
+func TestAddSoundMetadataWithoutBranding(t *testing.T) {
+	original := makeWebP(appendWebPChunk(nil, "VP8L", []byte{0x2f, 0, 0, 0, 0}))
+	opus := []byte("Ogg/Opus bytes")
+	got, err := AddSoundMetadata(original, opus, Branding{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, exif := splitSticker(t, got)
+	if !bytes.Equal(got[12:16], []byte("VP8X")) || got[20]&0x08 == 0 || !bytes.Contains(exif, []byte(`"sound-sha256":`)) {
+		t.Fatal("expected simple WebP to gain extended header and sound EXIF")
+	}
+	if _, err := AddSoundMetadata(original, nil, Branding{}); !errors.Is(err, errOutputSize) {
+		t.Fatalf("accepted empty audio: %v", err)
+	}
+	if _, err := AddSoundMetadata(original, opus, Branding{Author: "Autor sem pacote"}); !errors.Is(err, ErrBranding) {
+		t.Fatalf("accepted incomplete branding: %v", err)
+	}
+	if _, err := AddSoundMetadata(nil, opus, Branding{}); !errors.Is(err, errWebP) {
+		t.Fatalf("accepted invalid WebP: %v", err)
+	}
+}
+
 // FFmpeg chooses a fresh Ogg serial per encode, changing the CRC but not
 // Opus or its timing. Ignore these two page header fields in the comparison.
 func normalizeOgg(t *testing.T, audio []byte) []byte {

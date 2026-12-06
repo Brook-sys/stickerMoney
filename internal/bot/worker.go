@@ -36,7 +36,22 @@ func (e *Engine) process(parent context.Context, job Job) {
 	if !job.QueuedAt.IsZero() {
 		observation.QueueWait = max(0, started.Sub(job.QueuedAt))
 	}
+	addFault := func(err error) {
+		var fault MediaFault
+		if errors.As(err, &fault) {
+			observation.Diagnostics = append(observation.Diagnostics, MediaDiagnostic{Stage: fault.Stage, Code: fault.Code, Severity: "error"})
+		}
+	}
 	finish := func(c Completion, msg string) {
+		if c.Reason != "" {
+			hasError := false
+			for _, d := range observation.Diagnostics {
+				hasError = hasError || d.Severity == "error"
+			}
+			if !hasError {
+				observation.Diagnostics = append(observation.Diagnostics, MediaDiagnostic{Stage: "worker", Code: c.Reason, Severity: "error"})
+			}
+		}
 		observation.Total = time.Since(started)
 		observation.Outcome, observation.Reason = c.State, c.Reason
 		e.complete(parent, observation, c, msg)
@@ -55,6 +70,7 @@ func (e *Engine) process(parent context.Context, job Job) {
 	src, err := e.transport.Download(ctx, job.Key, job.Video, e.cfg.MaxInputBytes)
 	observation.Download = time.Since(stage)
 	observation.InputBytes = int64(len(src))
+	addFault(err)
 	if err != nil || ctx.Err() != nil {
 		if errors.Is(err, ErrInvalidMedia) {
 			fail("invalid_input", invalidTip)
@@ -75,6 +91,8 @@ func (e *Engine) process(parent context.Context, job Job) {
 		sticker, err = e.converter.Convert(ctx, src)
 	}
 	observation.Conversion = time.Since(stage)
+	observation.Diagnostics = append(observation.Diagnostics, sticker.Diagnostics...)
+	addFault(err)
 	observation.OutputBytes = int64(len(sticker.WebP)) + int64(len(sticker.Opus))
 	observation.OutputSeconds, observation.Cut, observation.Stats = sticker.Seconds, sticker.Cut, sticker.Stats
 	if err != nil || ctx.Err() != nil {
@@ -121,6 +139,7 @@ func (e *Engine) process(parent context.Context, job Job) {
 	}
 	stage = time.Now()
 	result, sendErr := e.transport.SendSticker(ctx, job.Key, sticker)
+	addFault(sendErr)
 	observation.Upload = time.Since(stage)
 	c := Completion{Ref: result.Ref}
 	msg := ""

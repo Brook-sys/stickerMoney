@@ -36,7 +36,7 @@ fieldset{margin:1rem 0;border:1px solid #d6e2dc;border-radius:.5rem}dt{font-weig
 {{end}}
 </style></head>
 <body>
-<header><nav aria-label="Menu principal"><span class="wordmark">StickerMoney</span>{{if ne .Mode "login"}}<a href="/offers" {{if or (eq .Mode "offers") (eq .Mode "edit")}}aria-current="page"{{end}}>Pacotes</a>{{if .BrandingEnabled}}<a href="/branding" {{if eq .Mode "branding"}}aria-current="page"{{end}}>Marca das figurinhas</a>{{end}}{{if .CatalogEnabled}}<a href="/users" {{if or (eq .Mode "users") (eq .Mode "user-detail") .CreditPreview}}aria-current="page"{{end}}>Usuários</a>{{end}}<a href="/metrics" {{if eq .Mode "metrics"}}aria-current="page"{{end}}>Métricas</a>{{if .SupportEnabled}}<a href="/support">Suporte</a>{{end}}<a href="/simulator" {{if eq .Mode "simulator"}}aria-current="page"{{end}}>Simulador</a>{{if not .PrivateHTTP}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form>{{end}}{{end}}</nav></header>
+<header><nav aria-label="Menu principal"><span class="wordmark">StickerMoney</span>{{if ne .Mode "login"}}<a href="/offers" {{if or (eq .Mode "offers") (eq .Mode "edit")}}aria-current="page"{{end}}>Pacotes</a>{{if .BrandingEnabled}}<a href="/branding" {{if eq .Mode "branding"}}aria-current="page"{{end}}>Marca das figurinhas</a>{{end}}{{if .CatalogEnabled}}<a href="/users" {{if or (eq .Mode "users") (eq .Mode "user-detail") .CreditPreview}}aria-current="page"{{end}}>Usuários</a>{{end}}<a href="/metrics" {{if eq .Mode "metrics"}}aria-current="page"{{end}}>Métricas</a>{{if .DiagnosticsEnabled}}<a href="/diagnostics" {{if eq .Mode "diagnostics"}}aria-current="page"{{end}}>Diagnósticos</a>{{end}}{{if .SupportEnabled}}<a href="/support">Suporte</a>{{end}}<a href="/simulator" {{if eq .Mode "simulator"}}aria-current="page"{{end}}>Simulador</a>{{if not .PrivateHTTP}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form>{{end}}{{end}}</nav></header>
 <main><h1>{{.Title}}</h1>{{if ne .Mode "login"}}<p class="mode"><strong>Pagamento:</strong> {{.PaymentMode}}</p>{{end}}
 {{if .Saved}}<p class="success" role="status">Alterações salvas.</p>{{end}}{{if .Message}}<p class="warning" role="alert">{{.Message}}</p>{{end}}
 {{if eq .Mode "login"}}
@@ -110,6 +110,17 @@ fieldset{margin:1rem 0;border:1px solid #d6e2dc;border-radius:.5rem}dt{font-weig
 <section><h2>Compras e estornos registrados</h2>{{if .Catalog.Orders}}<div class="scroll" tabindex="0" role="region" aria-label="Histórico de compras"><table><thead><tr><th scope="col">Pedido</th><th scope="col">Pagamento</th><th scope="col">Valor</th><th scope="col">Estado</th><th scope="col">Criado</th><th scope="col">Aprovado</th><th scope="col">Estornado</th></tr></thead><tbody>
 {{range .Catalog.Orders}}<tr><td>{{.Name}}<small>{{.ID}}</small></td><td>{{.Mode}}</td><td>{{brl .PriceCents}}</td><td>{{.Status}}</td><td>{{.Created}}</td><td>{{.Approved}}</td><td>{{.Refunded}}</td></tr>{{end}}</tbody></table></div>{{else}}<p>Nenhuma compra registrada.</p>{{end}}
 {{if .Catalog.Detail.MoreOrders}}<p>Exibindo os 50 pedidos mais recentes.</p>{{end}}</section>
+{{else if eq .Mode "diagnostics"}}
+<form class="card" method="get" action="/diagnostics">
+<div class="grid"><label>Período <select name="period"><option value="today" {{if eq .Period "today"}}selected{{end}}>Hoje</option><option value="7" {{if eq .Period "7"}}selected{{end}}>Últimos 7 dias</option><option value="30" {{if eq .Period "30"}}selected{{end}}>Últimos 30 dias</option></select></label>
+<label>Estágio <input name="stage" value="{{.Diagnostics.Stage}}" maxlength="64" pattern="[a-z][a-z0-9_\-]*" placeholder="Todos (ex.: probe)"></label>
+<label>Código <input name="code" value="{{.Diagnostics.Code}}" maxlength="64" pattern="[a-z][a-z0-9_\-]*" placeholder="Todos (ex.: audio_missing)"></label>
+<label>Gravidade <select name="severity"><option value="">Todas</option><option value="info" {{if eq .Diagnostics.Severity "info"}}selected{{end}}>Informação</option><option value="warning" {{if eq .Diagnostics.Severity "warning"}}selected{{end}}>Aviso</option><option value="error" {{if eq .Diagnostics.Severity "error"}}selected{{end}}>Erro</option></select></label></div>
+<div class="actions"><button>Aplicar filtros</button><a href="/diagnostics">Limpar</a></div><small>{{.Interval}}</small></form>
+{{if .Diagnostics.Rows}}<div class="scroll" tabindex="0" role="region" aria-label="Diagnósticos de mídia"><table><thead><tr><th scope="col">Data</th><th scope="col">Job</th><th scope="col">Tentativa</th><th scope="col">Estágio</th><th scope="col">Código</th><th scope="col">Gravidade</th><th scope="col">Detalhe técnico</th></tr></thead><tbody>
+{{range .Diagnostics.Rows}}<tr><td>{{.When}}</td><td>#{{.JobID}}</td><td>{{.Attempt}}</td><td>{{.Stage}}</td><td>{{.Code}}</td><td>{{.Severity}}</td><td>{{with .Detail}}<code>{{.}}</code>{{else}}—{{end}}</td></tr>{{end}}
+</tbody></table></div>{{else}}<p>Nenhum diagnóstico encontrado.</p>{{end}}
+{{if .Diagnostics.Truncated}}<p>Exibindo os 200 diagnósticos mais recentes. Refine os filtros para reduzir o resultado.</p>{{end}}
 {{else if eq .Mode "metrics"}}
 <div class="metrics">
 <form class="metrics-filters" method="get" action="/metrics" aria-labelledby="metrics-period">

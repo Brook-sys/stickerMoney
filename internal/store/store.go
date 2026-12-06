@@ -85,7 +85,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 			return err
 		}
-		migrations := []string{schemaV1, schemaV2, brandingSchema, catalogSchema, framingSchema}
+		migrations := []string{schemaV1, schemaV2, brandingSchema, catalogSchema, framingSchema, mediaDiagnosticSchema}
 		if version < 0 || version > len(migrations) {
 			return fmt.Errorf("unsupported schema version %d", version)
 		}
@@ -97,7 +97,7 @@ func (s *Store) migrate(ctx context.Context) error {
 				return err
 			}
 		}
-		return nil
+		return pruneMediaDiagnostics(ctx, tx, time.Now().Add(-MediaDiagnosticRetention).UnixMilli())
 	})
 }
 

@@ -267,7 +267,39 @@ func reply(ctx context.Context, cli *whatsmeow.Client, evt *events.Message) erro
 }
 
 func soundMessage(image, audio whatsmeow.UploadResponse, seconds float64) *waE2E.Message {
-	sticker := &waE2E.StickerMessage{URL: &image.URL, DirectPath: &image.DirectPath, MediaKey: image.MediaKey, FileSHA256: image.FileSHA256, FileEncSHA256: image.FileEncSHA256, FileLength: &image.FileLength, Mimetype: proto.String("image/webp"), IsAnimated: proto.Bool(true), Width: proto.Uint32(512), Height: proto.Uint32(512), Audio: &waE2E.StickerMessage_AudioMessage{AudioMessage: &waE2E.AudioMessage{URL: &audio.URL, DirectPath: &audio.DirectPath, MediaKey: audio.MediaKey, FileSHA256: audio.FileSHA256, FileEncSHA256: audio.FileEncSHA256, FileLength: &audio.FileLength, Mimetype: proto.String("audio/ogg; codecs=opus"), Seconds: proto.Uint32(uint32(math.Ceil(seconds)))}}}
+	return soundMessageAt(image, audio, seconds, time.Time{})
+}
+
+func soundMessageAt(image, audio whatsmeow.UploadResponse, seconds float64, now time.Time) *waE2E.Message {
+	// UploadResponse has no per-key timestamp, so use payload construction time
+	// for both keys. Match Baileys: key timestamps in seconds, sent TS in ms.
+	sticker := &waE2E.StickerMessage{
+		URL:           &image.URL,
+		DirectPath:    &image.DirectPath,
+		MediaKey:      image.MediaKey,
+		FileSHA256:    image.FileSHA256,
+		FileEncSHA256: image.FileEncSHA256,
+		FileLength:    &image.FileLength,
+		Mimetype:      proto.String("image/webp"),
+		IsAnimated:    proto.Bool(true),
+		Width:         proto.Uint32(512),
+		Height:        proto.Uint32(512),
+		Audio: &waE2E.StickerMessage_AudioMessage{AudioMessage: &waE2E.AudioMessage{
+			URL:           &audio.URL,
+			DirectPath:    &audio.DirectPath,
+			MediaKey:      audio.MediaKey,
+			FileSHA256:    audio.FileSHA256,
+			FileEncSHA256: audio.FileEncSHA256,
+			FileLength:    &audio.FileLength,
+			Mimetype:      proto.String("audio/ogg; codecs=opus"),
+			Seconds:       proto.Uint32(uint32(math.Ceil(seconds))),
+		}},
+	}
+	if !now.IsZero() {
+		sticker.MediaKeyTimestamp = proto.Int64(now.Unix())
+		sticker.StickerSentTS = proto.Int64(now.UnixMilli())
+		sticker.GetAudioMessage().MediaKeyTimestamp = proto.Int64(now.Unix())
+	}
 	return &waE2E.Message{AudioStickerMessage: &waE2E.FutureProofMessage{Message: &waE2E.Message{StickerMessage: sticker}}}
 }
 

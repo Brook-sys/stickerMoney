@@ -2,6 +2,7 @@ package media
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -40,31 +41,59 @@ func validBrandingText(s string, limit int) bool {
 var errWebP = errors.New("WebP produzido pelo conversor com contêiner inesperado")
 var errOutputSize = errors.New("saída vazia ou acima do limite experimental")
 
-// stickerEXIF uses the de facto WhatsApp sticker convention: an EXIF TIFF
-// header with a private 0x5741 (WA) tag followed by UTF-8 JSON. This is not an
-// official API contract. The names determine the pack ID, not the visible mark.
-func stickerEXIF(b Branding) ([]byte, error) {
-	packID := sha256.Sum256([]byte(b.Package + "\x00" + b.Author))
-	payload, err := json.Marshal(struct {
-		ID     string   `json:"sticker-pack-id"`
-		Name   string   `json:"sticker-pack-name"`
-		Author string   `json:"sticker-pack-publisher"`
-		Emojis []string `json:"emojis"`
-	}{hex.EncodeToString(packID[:16]), b.Package, b.Author, []string{}})
+// AddSoundMetadata replaces the sticker EXIF on bounded converter output.
+// Pass the same Branding used during conversion and the exact unencrypted
+// Ogg/Opus bytes that will be uploaded. This does not decode or validate audio
+// or alter the WebP bitstream (including any already-rendered mark).
+func AddSoundMetadata(webp, opus []byte, b Branding) ([]byte, error) {
+	if err := b.Validate(); err != nil {
+		return nil, err
+	}
+	if len(opus) == 0 {
+		return nil, errOutputSize
+	}
+	hash := sha256.Sum256(opus)
+	exif, err := stickerEXIFWithSound(b, base64.StdEncoding.EncodeToString(hash[:]))
 	if err != nil {
 		return nil, err
 	}
-	const tiffHeaderSize = 22
+	return addStickerEXIF(webp, exif)
+}
+
+func stickerEXIF(b Branding) ([]byte, error) {
+	return stickerEXIFWithSound(b, "")
+}
+
+// The private 0x5741 (WA) EXIF tag contains UTF-8 JSON. The names determine
+// the pack ID independently of the visible mark and of the audio bytes.
+func stickerEXIFWithSound(b Branding, soundSHA256 string) ([]byte, error) {
+	packID := sha256.Sum256([]byte(b.Package + "\x00" + b.Author))
+	payload, err := json.Marshal(struct {
+		ID          string   `json:"sticker-pack-id"`
+		Name        string   `json:"sticker-pack-name"`
+		Author      string   `json:"sticker-pack-publisher"`
+		Emojis      []string `json:"emojis"`
+		SoundSHA256 string   `json:"sound-sha256,omitempty"`
+	}{hex.EncodeToString(packID[:16]), b.Package, b.Author, []string{}, soundSHA256})
+	if err != nil {
+		return nil, err
+	}
+	// Preserve the original branding-only format. The sound sticker format
+	// follows WA-audio-stickers and wa-sound-sticker: MM with a zero next IFD.
+	var order binary.ByteOrder = binary.LittleEndian
+	endian, tiffHeaderSize := "II", 22
+	if soundSHA256 != "" {
+		order, endian, tiffHeaderSize = binary.BigEndian, "MM", 26
+	}
 	exif := make([]byte, tiffHeaderSize, tiffHeaderSize+len(payload))
-	le := binary.LittleEndian
-	copy(exif, "II")
-	le.PutUint16(exif[2:], 42)      // TIFF magic
-	le.PutUint32(exif[4:], 8)       // Offset to first IFD
-	le.PutUint16(exif[8:], 1)       // Number of IFD entries
-	le.PutUint16(exif[10:], 0x5741) // WA tag
-	le.PutUint16(exif[12:], 7)      // UNDEFINED byte type
-	le.PutUint32(exif[14:], uint32(len(payload)))
-	le.PutUint32(exif[18:], tiffHeaderSize) // Offset to JSON
+	copy(exif, endian)
+	order.PutUint16(exif[2:], 42)      // TIFF magic
+	order.PutUint32(exif[4:], 8)       // Offset to first IFD
+	order.PutUint16(exif[8:], 1)       // Number of IFD entries
+	order.PutUint16(exif[10:], 0x5741) // WA tag
+	order.PutUint16(exif[12:], 7)      // UNDEFINED byte type
+	order.PutUint32(exif[14:], uint32(len(payload)))
+	order.PutUint32(exif[18:], uint32(tiffHeaderSize)) // Offset to JSON
 	return append(exif, payload...), nil
 }
 

@@ -110,6 +110,10 @@ type panelStore struct {
 	photo     func(context.Context, string, string) ([]byte, string, error)
 }
 
+func (p panelStore) ListMediaDiagnostics(ctx context.Context, q store.MediaDiagnosticQuery) ([]store.MediaDiagnostic, error) {
+	return p.db.ListMediaDiagnostics(ctx, q)
+}
+
 func (p panelStore) ListCatalogUsers(ctx context.Context, q store.CatalogQuery) (store.CatalogPage, error) {
 	return p.db.ListCatalogUsers(ctx, q)
 }

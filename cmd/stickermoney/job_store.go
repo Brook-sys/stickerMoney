@@ -226,7 +226,12 @@ func (a appStore) observe(o bot.Observation) {
 		}
 		if err := a.db.RecordStage(ctx, row); err != nil {
 			report(errors.New("telemetria do worker não gravada"))
-			return
+			break
+		}
+	}
+	for _, d := range o.Diagnostics {
+		if err := a.db.RecordMediaDiagnostic(ctx, store.MediaDiagnostic{JobID: id, Attempt: attempt, Stage: d.Stage, Code: d.Code, Severity: d.Severity, Detail: d.Detail, At: m.At}); err != nil {
+			report(errors.New("diagnóstico de mídia não gravado"))
 		}
 	}
 }

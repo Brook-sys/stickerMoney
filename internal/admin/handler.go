@@ -199,6 +199,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.catalog(w, r, key, csrf)
 	case "GET /metrics":
 		h.metrics(w, r, csrf)
+	case "GET /diagnostics":
+		h.mediaDiagnostics(w, r, csrf)
 	case "GET /simulator", "POST /simulator":
 		h.simulator(w, r, csrf)
 	default:
@@ -388,6 +390,7 @@ func (h *Handler) render(w http.ResponseWriter, status int, data pageData) {
 	data.PaymentMode = paymentModeLabel(h.config.PaymentMode)
 	_, data.BrandingEnabled = h.store.(BrandingStore)
 	_, data.CatalogEnabled = h.store.(CatalogStore)
+	_, data.DiagnosticsEnabled = h.store.(mediaDiagnosticStore)
 	data.SupportEnabled = h.supportEnabled()
 	var buf bytes.Buffer
 	if err := h.page.Execute(&buf, data); err != nil {
