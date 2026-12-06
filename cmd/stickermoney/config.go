@@ -100,8 +100,11 @@ func config(state string, getenv func(string) string) (settings, error) {
 	switch getenv("STICKER_MP_API") {
 	case "", "preferences":
 	case "orders":
-		if c.provider != payment.ProviderMercadoPagoTest {
-			return c, errors.New("STICKER_MP_API=orders exige STICKER_PAYMENT=mercadopago_test")
+		if c.provider != payment.ProviderMercadoPagoTest && c.provider != payment.ProviderMercadoPago {
+			return c, errors.New("STICKER_MP_API=orders exige um modo Mercado Pago")
+		}
+		if getenv("STICKER_ACCEPT_PUBLIC") == "1" {
+			return c, errors.New("Checkout Pro via Orders exige admissão fechada")
 		}
 		c.mpOrders = true
 	default:

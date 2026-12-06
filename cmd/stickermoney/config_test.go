@@ -101,9 +101,18 @@ func TestMercadoPagoTestIsIsolated(t *testing.T) {
 		delete(env, key)
 	}
 	env["STICKER_PAYMENT"] = "mercadopago"
-	env["STICKER_ENABLE_REAL_PAYMENTS"] = "1"
 	if _, err := config(t.TempDir(), read); err == nil {
-		t.Fatal("allowed production Orders")
+		t.Fatal("allowed live Orders without explicit opt-in")
+	}
+	env["STICKER_ENABLE_REAL_PAYMENTS"] = "1"
+	if live, err := config(t.TempDir(), read); err != nil || !live.mpOrders || databaseName(live.provider) != "app.db" {
+		t.Fatalf("live Orders configuration invalid: %v", err)
+	} else if _, err := newCommerce(live, nil); err != nil {
+		t.Fatalf("live Orders adapter invalid: %v", err)
+	}
+	env["STICKER_ACCEPT_PUBLIC"] = "1"
+	if _, err := config(t.TempDir(), read); err == nil {
+		t.Fatal("allowed public admission with live Orders")
 	}
 }
 

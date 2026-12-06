@@ -21,36 +21,37 @@ const (
 )
 
 var (
-	errInvalidOrdersSnapshot = errors.New("Mercado Pago returned an invalid sandbox order")
+	errInvalidOrdersSnapshot = errors.New("Mercado Pago returned an invalid order")
 	// ErrOrdersReversalReview means the order shows a possible reversal. Do
 	// not grant credit or assume a full reversal; reconcile it manually.
 	ErrOrdersReversalReview = errors.New("Mercado Pago order reversal requires manual review")
 )
 
-// MercadoPagoOrders is exclusively the Brazilian Checkout Pro Orders sandbox.
-// It has no fallback to Preferences, Payments, or a live-mode order.
+// MercadoPagoOrders uses Brazilian Checkout Pro Orders without falling back
+// to Preferences or accepting orders from a different environment.
 type MercadoPagoOrders struct {
 	token, secret, collector string
 	client                   http.Client
+	sandbox                  bool
 }
 
 var _ Gateway = (*MercadoPagoOrders)(nil)
 
 func NewMercadoPagoOrders(cfg MercadoPagoConfig, collector string) (*MercadoPagoOrders, error) {
 	// Orders test credentials may use APP_USR-, which is not proof of their
-	// environment. The operator must provision the dashboard's test credential;
-	// an ORDTST response is required before exposing a link or payment.
+	// environment. Use the dashboard credential for the configured environment.
+	// Every response must carry an order ID for that environment.
 	testToken := strings.HasPrefix(cfg.AccessToken, "TEST-") && len(cfg.AccessToken) > len("TEST-")
 	appToken := strings.HasPrefix(cfg.AccessToken, "APP_USR-") && len(cfg.AccessToken) > len("APP_USR-")
-	if !cfg.Sandbox || (!testToken && !appToken) {
-		return nil, errors.New("Mercado Pago Orders requires sandbox mode and an Orders test access token")
+	if !appToken && !(cfg.Sandbox && testToken) {
+		return nil, errors.New("Mercado Pago Orders requires an access token for the configured environment")
 	}
 	if cfg.NotificationURL != "" {
 		return nil, errors.New("Mercado Pago Orders notifications must be configured in the provider dashboard")
 	}
 	id, err := strconv.ParseUint(collector, 10, 64)
 	if err != nil || id == 0 || strconv.FormatUint(id, 10) != collector {
-		return nil, errors.New("Mercado Pago Orders requires a numeric sandbox merchant ID")
+		return nil, errors.New("Mercado Pago Orders requires a numeric merchant ID")
 	}
 	// Use the same credential and HTTP client policy as the legacy gateway;
 	// no Orders request is routed through its Preferences/Payments methods.
@@ -58,7 +59,7 @@ func NewMercadoPagoOrders(cfg MercadoPagoConfig, collector string) (*MercadoPago
 	if err != nil {
 		return nil, err
 	}
-	return &MercadoPagoOrders{token: base.token, secret: base.secret, client: base.client, collector: collector}, nil
+	return &MercadoPagoOrders{token: base.token, secret: base.secret, client: base.client, collector: collector, sandbox: cfg.Sandbox}, nil
 }
 
 type ordersPayment struct {
@@ -126,7 +127,7 @@ func (m *MercadoPagoOrders) CreateCheckout(ctx context.Context, request Checkout
 }
 
 // Orders authentication signs data.id, not type or the body. Only the order
-// topic and a syntactically valid sandbox resource ID can reach FetchPayment.
+// topic and a resource ID for this environment can reach FetchPayment.
 func (m *MercadoPagoOrders) NotificationID(r *http.Request) (string, error) {
 	q, id, err := notificationQuery(r)
 	if err != nil || !validID(id) {
@@ -153,14 +154,14 @@ func (m *MercadoPagoOrders) NotificationID(r *http.Request) (string, error) {
 	if topics[0] != "order" {
 		return "", ErrUnsupportedTopic
 	}
-	if !isSandboxOrderID(id) {
+	if !m.validOrderID(id) {
 		return "", ErrInvalidNotification
 	}
 	return id, nil
 }
 
 func (m *MercadoPagoOrders) FetchPayment(ctx context.Context, id string) (Payment, error) {
-	if !isSandboxOrderID(id) {
+	if !m.validOrderID(id) {
 		return Payment{}, ErrInvalidNotification
 	}
 	var result ordersSnapshot
@@ -196,7 +197,7 @@ func (m *MercadoPagoOrders) FetchPayment(ctx context.Context, id string) (Paymen
 }
 
 func (m *MercadoPagoOrders) identity(s ordersSnapshot) (string, int64, bool) {
-	if !isSandboxOrderID(s.ID) || (s.LiveMode != nil && *s.LiveMode) || s.Country != "BRA" ||
+	if !m.validOrderID(s.ID) || (s.LiveMode != nil && *s.LiveMode == m.sandbox) || s.Country != "BRA" ||
 		s.Currency != CurrencyBRL || s.Merchant.String() != m.collector ||
 		s.Type != "online" || s.ProcessingMode != "manual" {
 		return "", 0, false
@@ -258,8 +259,13 @@ func ordersReversalStatus(status string) bool {
 		strings.Contains(status, "chargeback") || status == "in_mediation"
 }
 
-func isSandboxOrderID(id string) bool {
-	return strings.HasPrefix(id, "ORDTST") && len(id) > len("ORDTST") && validID(id)
+func (m *MercadoPagoOrders) validOrderID(id string) bool {
+	if m.sandbox {
+		return strings.HasPrefix(id, "ORDTST") && len(id) > len("ORDTST") && validID(id)
+	}
+	// Production IDs documented by Orders use ORD followed by a numeric
+	// leading character. Do not treat arbitrary non-ORDTST IDs as live.
+	return len(id) > 4 && strings.HasPrefix(id, "ORD") && id[3] >= '0' && id[3] <= '9' && validID(id)
 }
 
 func validOrdersCheckoutURL(raw, id string) bool {

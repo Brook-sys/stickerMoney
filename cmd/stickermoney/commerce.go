@@ -296,7 +296,7 @@ func reconcilePayment(ctx context.Context, state, id string) error {
 		return err
 	}
 	gateway := c.gateway
-	if c.legacy != nil && !strings.HasPrefix(id, "ORDTST") {
+	if c.legacy != nil && !strings.HasPrefix(id, "ORD") {
 		gateway = c.legacy
 	}
 	p, err := gateway.FetchPayment(ctx, id)

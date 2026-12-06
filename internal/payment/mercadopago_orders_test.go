@@ -40,7 +40,6 @@ func TestOrdersConfigRequiresSandboxCredentialsAndDashboardWebhook(t *testing.T)
 		change func(*MercadoPagoConfig, *string)
 	}{
 		{"live mode", func(c *MercadoPagoConfig, _ *string) { c.Sandbox = false }},
-		{"APP_USR without sandbox", func(c *MercadoPagoConfig, _ *string) { c.AccessToken, c.Sandbox = "APP_USR-not-real", false }},
 		{"empty APP_USR suffix", func(c *MercadoPagoConfig, _ *string) { c.AccessToken = "APP_USR-" }},
 		{"unrecognized token prefix", func(c *MercadoPagoConfig, _ *string) { c.AccessToken = "unknown" }},
 		{"empty test token suffix", func(c *MercadoPagoConfig, _ *string) { c.AccessToken = "TEST-" }},
@@ -76,6 +75,40 @@ func TestOrdersAcceptsAPPUSRTestCredentialButRequiresSandboxResponse(t *testing.
 	}
 	if got, err := m.CreateCheckout(t.Context(), sampleCheckout); !errors.Is(err, errInvalidOrdersSnapshot) || got != (Checkout{}) {
 		t.Fatalf("checkout = %+v, %v", got, err)
+	}
+}
+
+func TestLiveOrdersRejectsSandboxAndChecksMerchant(t *testing.T) {
+	const liveID = "ORD01EXAMPLE"
+	live := strings.ReplaceAll(ordersPaidJSON, ordersTestID, liveID)
+	response := live
+	calls := 0
+	m, err := NewMercadoPagoOrders(MercadoPagoConfig{AccessToken: "APP_USR-fixture", WebhookSecret: testSecret,
+		HTTPClient: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if r.Method == http.MethodPost {
+				return jsonResponse(http.StatusCreated, response), nil
+			}
+			return jsonResponse(http.StatusOK, response), nil
+		})}}, "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.FetchPayment(t.Context(), ordersTestID); !errors.Is(err, ErrInvalidNotification) || calls != 0 {
+		t.Fatalf("sandbox lookup reached the live API: %v (%d calls)", err, calls)
+	}
+	if p, err := m.FetchPayment(t.Context(), liveID); err != nil || p.Status != StatusApproved || p.CollectorID != "42" {
+		t.Fatalf("live payment: %+v, %v", p, err)
+	}
+	for _, invalid := range []string{ordersPaidJSON, strings.Replace(live, `"user_id":"42"`, `"user_id":"43"`, 1), `{"live_mode":false,` + live[1:]} {
+		response = invalid
+		if _, err := m.FetchPayment(t.Context(), liveID); !errors.Is(err, errInvalidOrdersSnapshot) {
+			t.Fatalf("invalid response not rejected: %v", err)
+		}
+	}
+	response = `{` + strings.ReplaceAll(ordersBaseJSON, ordersTestID, liveID) + `,"status":"created","checkout_url":"` + strings.ReplaceAll(ordersTestURL, ordersTestID, liveID) + `"}`
+	if checkout, err := m.CreateCheckout(t.Context(), sampleCheckout); err != nil || checkout.ID != liveID {
+		t.Fatalf("live checkout: %+v, %v", checkout, err)
 	}
 }
 

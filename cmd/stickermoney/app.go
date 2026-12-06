@@ -175,7 +175,7 @@ func runApp(parent context.Context, state string) error {
 	})
 	fmt.Printf("StickerMoney ativo: %d workers; modo de pagamento: %s\n", workers, cfg.provider)
 	if cfg.mpOrders {
-		fmt.Println("Checkout Pro: Orders (sandbox)")
+		fmt.Printf("Checkout Pro: Orders (%s)\n", cfg.provider)
 	}
 	select {
 	case <-ctx.Done():

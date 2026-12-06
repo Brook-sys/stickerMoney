@@ -86,7 +86,7 @@ O encaminhamento depende do CLI conectado ao projeto. Após reinício, confira o
 
 Em um deploy preparado no Portainer, mantenha `STICKER_PAYMENT=fake`, `STICKER_ADMIN_ADDR` vazio e `HOOKDECK_REPLICAS=0` até preencher os arquivos e origens. Os mounts de segredos apontam para `/dev/null` enquanto o operador não preencher os caminhos reais. Os segredos não devem ser colados como valores no Portainer: configure apenas caminhos absolutos dos arquivos privados no host. Se preferir, habilite primeiro só o painel, configure a marca e deixe o pagamento em `fake`. Para o teste do provedor, prepare a origem e conexão no Hookdeck, cadastre a URL em **Webhooks → Teste** e só então mude para `mercadopago_test` e suba uma réplica do encaminhador. Desative o encaminhador e volte a `fake` se o teste precisar ser interrompido; os bancos permanecem separados.
 
-### Checkout Pro via Orders (somente teste)
+### Checkout Pro via Orders no sandbox
 
 No Portainer, mantenha `STICKER_PAYMENT=mercadopago_test`, `STICKER_ENABLE_REAL_PAYMENTS=0` e `HOOKDECK_REPLICAS=1`. Defina `STICKER_MP_API=orders` para que novas compras abram o checkout hospedado via `/v1/orders`. O mesmo banco de teste e o mesmo volume são preservados. O bot não restringe os meios que o checkout pode exibir e não volta a criar Preferências se Orders falhar.
 
@@ -94,7 +94,9 @@ Em **Mercado Pago → Webhooks → Teste**, marque **Order (Mercado Pago)** na m
 
 Abra uma compra nova com `3` e o número do pacote. Para [o teste com cartão em Orders](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/integration-test/test-purchase-with-card), use uma janela anônima sem sessão do Mercado Pago. Se for solicitado, informe um e-mail válido; não é necessário entrar como comprador de teste. Use cartão de teste com titular `APRO`. Se a compra for aprovada, confira se houve entrega pelo Hookdeck e se `saldo` aumentou uma única vez. Se o provedor não emitir o evento, a ferramenta offline `stickermoney reconcile -payment-id ID` também aceita o ID `ORDTST…` com Orders ativo. Um Pix direto de teste da Checkout API é diferente do link hospedado do Checkout Pro; a existência de uma API Pix não garante a opção Pix nesse link.
 
-## Pix real: habilitação explícita, não validada ao vivo
+## Pagamentos reais: piloto fechado, não validado ao vivo
+
+Para Checkout Pro via Orders, mantenha `STICKER_MP_API=orders` e `STICKER_ACCEPT_PUBLIC=0`. Use a credencial de **Produção**, confirme o User ID da conta vendedora (não o Client ID da aplicação) e cadastre **Order (Mercado Pago)** em **Webhooks → Produção** com a URL e assinatura correspondentes. Valide a entrega assinada antes da primeira compra. O modo real usa `app.db`; saldos e ajustes do sandbox não são migrados. O comando de conciliação aceita o ID `ORD…` da ordem real, e possíveis estornos de Orders exigem revisão manual.
 
 Somente depois da validação manual de dispositivos e da conta recebedora: configure `STICKER_PAYMENT=mercadopago`, `STICKER_ENABLE_REAL_PAYMENTS=1`, uma lista de chats de teste, `STICKER_MP_COLLECTOR_ID`, `STICKER_MP_TOKEN_FILE`, `STICKER_MP_WEBHOOK_SECRET_FILE`, `STICKER_WEBHOOK_ADDR` e `STICKER_MP_WEBHOOK_URL`. Use no proxy uma rota HTTPS pública **apenas** para `POST /webhook/pix`. O bot não restringe os meios de pagamento em teste nem em produção; confira no checkout quais opções o Mercado Pago disponibiliza para a conta. O crédito é concedido por pagamento aprovado, do recebedor configurado, com moeda, valor e pedido verificados via API, não pelo conteúdo do webhook.
 
