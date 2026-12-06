@@ -28,6 +28,7 @@ type commerce struct {
 	confirmPurchase func(context.Context, store.Order) error
 	menusMu         sync.Mutex
 	menus           map[packageChat]packageMenu
+	adPromo         adPromotion
 }
 
 type packageChat struct{ account, chat string }
@@ -49,7 +50,8 @@ const (
 )
 
 func newCommerce(cfg settings, db *store.Store) (*commerce, error) {
-	c := &commerce{db: db, provider: cfg.provider, collector: cfg.mpCollector, slots: make(chan struct{}, 4)}
+	c := &commerce{db: db, provider: cfg.provider, collector: cfg.mpCollector, slots: make(chan struct{}, 4),
+		adPromo: parseAdPromotion(os.Getenv("STICKER_AD_PROMO_UNTIL"), os.Getenv("STICKER_AD_PROMO_PRICES"))}
 	if isMercadoPago(cfg.provider) {
 		mp := payment.MercadoPagoConfig{AccessToken: cfg.mpToken, WebhookSecret: cfg.mpSecret, NotificationURL: cfg.mpURL, Sandbox: cfg.provider == payment.ProviderMercadoPagoTest}
 		gw, err := payment.NewMercadoPago(mp)

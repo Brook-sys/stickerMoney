@@ -13,6 +13,8 @@ func TestChatIntent(t *testing.T) {
 		selection string
 	}{
 		{"Olá, tudo bem? 😊", menuIntent, ""},
+		{"Olá! Posso ter mais informações sobre isso?", adWelcomeIntent, ""},
+		{" OLA, posso ter mais informacoes sobre isso ", adWelcomeIntent, ""},
 		{"Como eu faço uma figurinha?", createIntent, ""},
 		{"2️⃣", balanceIntent, ""},
 		{"Quantos CRÉDITOS eu tenho?", balanceIntent, ""},
@@ -36,6 +38,30 @@ func TestChatIntent(t *testing.T) {
 		got, selection := chatIntent(tc.text)
 		if got != tc.intent || selection != tc.selection {
 			t.Errorf("%q: got (%v, %q), want (%v, %q)", tc.text, got, selection, tc.intent, tc.selection)
+		}
+	}
+}
+
+type adWelcomeShop struct{ BuyFunc }
+
+func (adWelcomeShop) AdOffers(context.Context) (string, error) {
+	return "• 5 créditos — R$ 2,99", nil
+}
+
+func TestAdWelcomeShowsFreeTrialWithoutStartingPurchase(t *testing.T) {
+	s, f := &fakeStore{credits: 2}, &fakeTransport{}
+	shop := adWelcomeShop{BuyFunc(func(context.Context, Key, string) (string, error) {
+		t.Fatal("welcome started a purchase")
+		return "", nil
+	})}
+	e := makeEngine(t, reasonableConfig(), s, f, shop)
+	handle(t, e, Event{Key: Key{"account", "chat", "ad"}, Private: true, Text: "Olá! Posso ter mais informações sobre isso?"})
+	if len(f.texts) != 1 {
+		t.Fatalf("got %v", f.texts)
+	}
+	for _, want := range []string{"figurinha com som", "2 criações grátis", "R$ 2,99", "*pacotes*"} {
+		if !strings.Contains(f.texts[0], want) {
+			t.Errorf("missing %q", want)
 		}
 	}
 }

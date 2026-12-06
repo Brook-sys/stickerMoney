@@ -264,6 +264,17 @@ func (e *Engine) command(parent context.Context, event Event) error {
 		if e.cfg.Advanced {
 			msg = strings.Replace(msg, "\n\nResponda", "\n6 · Criação avançada\n\nResponda", 1)
 		}
+	case adWelcomeIntent:
+		msg = "👋 *Boas-vindas ao StickerMoney!*\nSabe aquele vídeo que sempre faz o grupo rir? Manda ele aqui e eu transformo em uma *figurinha com som*, direto no WhatsApp.\n\n🎁 *Teste antes de comprar:* você começa com 2 criações grátis. É só enviar um vídeo com som, sem pagar nada."
+		if shop, ok := e.shop.(interface {
+			AdOffers(context.Context) (string, error)
+		}); ok && e.cfg.Workers > 0 && !e.stopping.Load() {
+			if offers, offerErr := shop.AdOffers(ctx); offerErr != nil {
+				e.report("ad offers unavailable")
+			} else if offers != "" {
+				msg += "\n\n" + offers + "\n\nQuer fazer mais figurinhas? Digite *pacotes* para escolher. Prefere experimentar primeiro? Manda seu vídeo!"
+			}
+		}
 	case createIntent:
 		msg = createText
 	case thanksIntent:

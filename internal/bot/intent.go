@@ -14,6 +14,7 @@ const (
 	supportIntent
 	cancelIntent
 	thanksIntent
+	adWelcomeIntent
 )
 
 // Match complete phrases, not substrings. In particular, only the explicit
@@ -32,6 +33,8 @@ func chatIntent(text string) (intent, string) {
 	}
 	normalized := normalizeChat(raw)
 	switch normalized {
+	case "ola posso ter mais informacoes sobre isso":
+		return adWelcomeIntent, ""
 	case "menu", "inicio", "voltar", "oi", "ola", "opa", "e ai", "oi tudo bem", "ola tudo bem", "bom dia", "boa tarde", "boa noite", "ajuda", "help":
 		return menuIntent, ""
 	case "1", "criar", "figurinha", "criar figurinha", "fazer figurinha", "quero fazer uma figurinha", "quero criar figurinha", "como criar figurinha", "como fazer figurinha", "como funciona", "como eu faco uma figurinha":
