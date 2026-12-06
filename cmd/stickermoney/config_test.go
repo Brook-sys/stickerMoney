@@ -81,12 +81,29 @@ func TestMercadoPagoTestIsIsolated(t *testing.T) {
 	if err != nil || databaseName(c.provider) == databaseName("mercadopago") || databaseName(c.provider) == databaseName("fake") {
 		t.Fatalf("test environment not isolated: %v", err)
 	}
+	if c.mpOrders {
+		t.Fatal("orders enabled without explicit configuration")
+	}
+	env["STICKER_MP_API"] = "orders"
+	env["STICKER_MP_TOKEN"] = "APP_USR-fixture"
+	cfg, err := config(t.TempDir(), read)
+	if err != nil || !cfg.mpOrders {
+		t.Fatalf("orders sandbox was not enabled: %v", err)
+	}
+	if c, err := newCommerce(cfg, nil); err != nil || c.gateway == nil || c.legacy == nil {
+		t.Fatalf("orders and legacy adapters not configured: %v", err)
+	}
 	for _, key := range []string{"STICKER_ACCEPT_PUBLIC", "STICKER_ENABLE_REAL_PAYMENTS"} {
 		env[key] = "1"
 		if _, err := config(t.TempDir(), read); err == nil {
 			t.Fatalf("accepted unsafe %s", key)
 		}
 		delete(env, key)
+	}
+	env["STICKER_PAYMENT"] = "mercadopago"
+	env["STICKER_ENABLE_REAL_PAYMENTS"] = "1"
+	if _, err := config(t.TempDir(), read); err == nil {
+		t.Fatal("allowed production Orders")
 	}
 }
 

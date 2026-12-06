@@ -20,7 +20,7 @@ type settings struct {
 	adminAddr, adminPassword, adminOrigin                        string
 	webhookAddr, provider, mpToken, mpSecret, mpURL, mpCollector string
 	workers                                                      int
-	adminPrivate                                                 bool
+	adminPrivate, mpOrders                                       bool
 }
 
 func config(state string, getenv func(string) string) (settings, error) {
@@ -72,7 +72,7 @@ func config(state string, getenv func(string) string) (settings, error) {
 		}
 	case payment.ProviderMercadoPago, payment.ProviderMercadoPagoTest:
 		if c.provider == payment.ProviderMercadoPago && getenv("STICKER_ENABLE_REAL_PAYMENTS") != "1" {
-			return c, errors.New("Pix real exige confirmação explícita com STICKER_ENABLE_REAL_PAYMENTS=1")
+			return c, errors.New("pagamentos reais exigem confirmação explícita com STICKER_ENABLE_REAL_PAYMENTS=1")
 		}
 		if c.provider == payment.ProviderMercadoPagoTest && (getenv("STICKER_ENABLE_REAL_PAYMENTS") == "1" || getenv("STICKER_ACCEPT_PUBLIC") == "1") {
 			return c, errors.New("Mercado Pago de teste não permite Pix real nem admissão pública")
@@ -92,10 +92,20 @@ func config(state string, getenv func(string) string) (settings, error) {
 			return c, errors.New("informe o ID numérico da conta recebedora em STICKER_MP_COLLECTOR_ID")
 		}
 		if c.webhookAddr == "" || c.mpURL == "" || c.mpToken == "" || c.mpSecret == "" {
-			return c, errors.New("Pix real exige token, segredo, listener e URL do webhook")
+			return c, errors.New("Mercado Pago exige token, segredo, listener e URL do webhook")
 		}
 	default:
 		return c, errors.New("STICKER_PAYMENT deve ser off, fake, mercadopago_test ou mercadopago")
+	}
+	switch getenv("STICKER_MP_API") {
+	case "", "preferences":
+	case "orders":
+		if c.provider != payment.ProviderMercadoPagoTest {
+			return c, errors.New("STICKER_MP_API=orders exige STICKER_PAYMENT=mercadopago_test")
+		}
+		c.mpOrders = true
+	default:
+		return c, errors.New("STICKER_MP_API deve ser preferences ou orders")
 	}
 	for _, addr := range []string{c.adminAddr, c.webhookAddr} {
 		if addr != "" {
