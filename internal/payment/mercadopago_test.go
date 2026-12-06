@@ -51,11 +51,7 @@ func TestMercadoPagoCreateCheckout(t *testing.T) {
 					Price    json.RawMessage `json:"unit_price"`
 					Currency string          `json:"currency_id"`
 				} `json:"items"`
-				Methods struct {
-					Excluded []struct {
-						ID string `json:"id"`
-					} `json:"excluded_payment_types"`
-				} `json:"payment_methods"`
+				Methods json.RawMessage `json:"payment_methods"`
 			}
 			err := json.NewDecoder(r.Body).Decode(&body)
 			if err != nil || body.Reference != sampleCheckout.ExternalReference || body.Webhook != hook || len(body.Items) != 1 {
@@ -65,16 +61,8 @@ func TestMercadoPagoCreateCheckout(t *testing.T) {
 			if item.Title != sampleCheckout.Title || item.Quantity != 1 || string(item.Price) != "3.01" || item.Currency != CurrencyBRL {
 				t.Errorf("unexpected checkout item: %+v", item)
 			}
-			var exclusions []string
-			for _, v := range body.Methods.Excluded {
-				exclusions = append(exclusions, v.ID)
-			}
-			wantExclusions := "debit_card,prepaid_card,ticket"
-			if !sandbox {
-				wantExclusions = "credit_card," + wantExclusions
-			}
-			if strings.Join(exclusions, ",") != wantExclusions {
-				t.Errorf("sandbox=%t: exclusion types = %v, want %s", sandbox, exclusions, wantExclusions)
+			if len(body.Methods) != 0 {
+				t.Errorf("sandbox=%t: payment_methods should be omitted, got %s", sandbox, body.Methods)
 			}
 			return jsonResponse(http.StatusCreated, `{"id":"pref-1","init_point":"https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1","sandbox_init_point":"https://sandbox.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1"}`), nil
 		})

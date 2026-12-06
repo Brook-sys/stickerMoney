@@ -195,9 +195,9 @@ func (c *commerce) Buy(ctx context.Context, k bot.Key, selection string) (string
 	}
 	const pending = "Enquanto o pagamento estiver pendente, os créditos não entram. Depois da confirmação, digite *2* para conferir."
 	if c.provider == payment.ProviderMercadoPagoTest {
-		return fmt.Sprintf("*Mercado Pago • modo teste*\n%d créditos de teste — %s\n\nAbra com uma conta de comprador de teste. Escolha *cartão de crédito* e use um cartão de teste com titular *APRO*. Não use saldo da carteira nem dinheiro real.\n%s\n\n%s", order.Credits, brl(order.PriceCents), checkout.URL, pending), nil
+		return fmt.Sprintf("*Mercado Pago • modo teste*\n%d créditos de teste — %s\n\nAbra com uma conta de comprador de teste e escolha um dos meios disponíveis. Para simular aprovação com cartão, use um cartão de teste com titular *APRO*. Não use dinheiro real.\n%s\n\n%s", order.Credits, brl(order.PriceCents), checkout.URL, pending), nil
 	}
-	return fmt.Sprintf("*Pagamento pelo Mercado Pago*\n%d créditos — %s\n\nAbra o link oficial para pagar. Escolha Pix se estiver disponível.\n%s\n\n%s", order.Credits, brl(order.PriceCents), checkout.URL, pending), nil
+	return fmt.Sprintf("*Pagamento pelo Mercado Pago*\n%d créditos — %s\n\nAbra o link oficial e escolha como pagar.\n%s\n\n%s", order.Credits, brl(order.PriceCents), checkout.URL, pending), nil
 }
 
 func (c *commerce) offerMenu(offers []store.Offer) string {

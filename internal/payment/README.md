@@ -4,7 +4,7 @@
 
 Construct `NewMercadoPago` explicitly with an access token and a Webhook secret. This adapter targets **Checkout Pro via Preferences API**, not Checkout Pro via Orders API or legacy IPN. Configure a payment-only Webhook URL in the application dashboard. The optional `NotificationURL` overrides that destination at preference creation; validate delivery with the configured secret before using an override in production. An invalid or unsigned request is never accepted as an IPN fallback. `Sandbox` picks the sandbox checkout link; use the appropriate credentials and separately verify the test flow.
 
-The checkout preference requests exclusions for credit, debit and prepaid cards and boleto (`ticket`), but does **not** enforce Pix-only. Account-specific or wallet methods may still be available. `Payment.Method` comes from the authenticated `GET /v1/payments/{id}` response, not from the webhook. Confirm actual options in the merchant account before promising any particular method to buyers. If fulfillment is restricted to Pix, route other confirmed payments to manual review rather than silently dropping them.
+Checkout preferences do not restrict payment methods in sandbox or production. Mercado Pago determines which methods are eligible for a given checkout. `Payment.Method` comes from the authenticated `GET /v1/payments/{id}` response, not from the webhook. Confirm actual options before promising a particular method to buyers.
 
 ## Processing contract
 

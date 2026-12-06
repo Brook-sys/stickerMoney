@@ -72,30 +72,16 @@ func (m *MercadoPago) CreateCheckout(ctx context.Context, request CheckoutReques
 		Currency  string      `json:"currency_id"`
 		UnitPrice json.Number `json:"unit_price"`
 	}
-	type paymentType struct {
-		ID string `json:"id"`
-	}
-	type paymentMethods struct {
-		ExcludedTypes []paymentType `json:"excluded_payment_types"`
-	}
-	// Exclusions cover common non-Pix instruments, not a Pix-only allowlist.
-	// Only sandbox leaves credit cards available for test purchases.
-	var excluded []paymentType
-	if !m.sandbox {
-		excluded = append(excluded, paymentType{ID: "credit_card"})
-	}
-	excluded = append(excluded, paymentType{ID: "debit_card"}, paymentType{ID: "prepaid_card"}, paymentType{ID: "ticket"})
+	// Omit payment_methods so Checkout Pro offers every eligible method.
 	body := struct {
-		Items             []item         `json:"items"`
-		ExternalReference string         `json:"external_reference"`
-		NotificationURL   string         `json:"notification_url,omitempty"`
-		PaymentMethods    paymentMethods `json:"payment_methods"`
+		Items             []item `json:"items"`
+		ExternalReference string `json:"external_reference"`
+		NotificationURL   string `json:"notification_url,omitempty"`
 	}{
 		Items: []item{{Title: request.Title, Quantity: 1, Currency: request.Currency,
 			UnitPrice: json.Number(fmt.Sprintf("%d.%02d", request.AmountCents/100, request.AmountCents%100))}},
 		ExternalReference: request.ExternalReference,
 		NotificationURL:   m.notificationURL,
-		PaymentMethods:    paymentMethods{ExcludedTypes: excluded},
 	}
 	var result struct {
 		ID               string `json:"id"`

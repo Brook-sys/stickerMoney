@@ -185,8 +185,8 @@ func TestCheckoutExplainsPendingAndFailure(t *testing.T) {
 		err            error
 		want           []string
 	}{
-		{"live", payment.ProviderMercadoPago, nil, []string{"10 créditos — R$ 3,00", "Pix se estiver disponível", "pendente", "digite *2*"}},
-		{"test", payment.ProviderMercadoPagoTest, nil, []string{"10 créditos de teste — R$ 3,00", "conta de comprador de teste", "cartão de teste com titular *APRO*", "nem dinheiro real", "pendente", "digite *2*"}},
+		{"live", payment.ProviderMercadoPago, nil, []string{"10 créditos — R$ 3,00", "escolha como pagar", "pendente", "digite *2*"}},
+		{"test", payment.ProviderMercadoPagoTest, nil, []string{"10 créditos de teste — R$ 3,00", "conta de comprador de teste", "cartão de teste com titular *APRO*", "Não use dinheiro real", "pendente", "digite *2*"}},
 		{"failure", payment.ProviderMercadoPago, errors.New("private provider response"), []string{"Não consegui enviar o link", "não pague de novo", "digite *5*"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
