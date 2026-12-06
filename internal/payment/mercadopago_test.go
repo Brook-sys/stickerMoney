@@ -69,8 +69,12 @@ func TestMercadoPagoCreateCheckout(t *testing.T) {
 			for _, v := range body.Methods.Excluded {
 				exclusions = append(exclusions, v.ID)
 			}
-			if strings.Join(exclusions, ",") != "credit_card,debit_card,prepaid_card,ticket" {
-				t.Errorf("unexpected exclusion types: %v", exclusions)
+			wantExclusions := "debit_card,prepaid_card,ticket"
+			if !sandbox {
+				wantExclusions = "credit_card," + wantExclusions
+			}
+			if strings.Join(exclusions, ",") != wantExclusions {
+				t.Errorf("sandbox=%t: exclusion types = %v, want %s", sandbox, exclusions, wantExclusions)
 			}
 			return jsonResponse(http.StatusCreated, `{"id":"pref-1","init_point":"https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1","sandbox_init_point":"https://sandbox.mercadopago.com.br/checkout/v1/redirect?pref_id=pref-1"}`), nil
 		})

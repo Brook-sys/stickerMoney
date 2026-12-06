@@ -197,6 +197,13 @@ type Shop interface {
 	Buy(ctx context.Context, key Key, selection string) (string, error)
 }
 
+// NumberedShop handles a number only while a package menu is open for this chat.
+// When no menu is open, the engine can handle it as a main-menu shortcut.
+type NumberedShop interface {
+	PickPackage(ctx context.Context, key Key, number int) (message string, handled bool, err error)
+	ClosePackageMenu(key Key)
+}
+
 type BuyFunc func(ctx context.Context, key Key, selection string) (string, error)
 
 func (f BuyFunc) Buy(ctx context.Context, key Key, selection string) (string, error) {

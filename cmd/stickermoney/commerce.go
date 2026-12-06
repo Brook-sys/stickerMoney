@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Brook-sys/stickerMoney/internal/bot"
@@ -23,7 +24,27 @@ type commerce struct {
 	collector string
 	gateway   payment.Gateway
 	slots     chan struct{}
+	menusMu   sync.Mutex
+	menus     map[packageChat]packageMenu
 }
+
+type packageChat struct{ account, chat string }
+
+type packageChoice struct {
+	id      string
+	version int
+}
+
+type packageMenu struct {
+	choices []packageChoice
+	expires time.Time
+}
+
+const (
+	packageMenuTTL    = 10 * time.Minute
+	maxPackageMenus   = 256
+	maxPackageChoices = 20
+)
 
 func newCommerce(cfg settings, db *store.Store) (*commerce, error) {
 	c := &commerce{db: db, provider: cfg.provider, collector: cfg.mpCollector, slots: make(chan struct{}, 4)}
@@ -41,6 +62,61 @@ func isMercadoPago(provider string) bool {
 }
 
 const salesPausedText = "As compras estão pausadas por enquanto. Digite *2* para ver os créditos que você ainda pode usar."
+
+func (c *commerce) openPackageMenu(k bot.Key, offers []store.Offer) {
+	choices := make([]packageChoice, len(offers))
+	for i, o := range offers {
+		choices[i] = packageChoice{o.ID, o.Version}
+	}
+	now := time.Now()
+	c.menusMu.Lock()
+	defer c.menusMu.Unlock()
+	if c.menus == nil {
+		c.menus = make(map[packageChat]packageMenu)
+	}
+	var oldest packageChat
+	var oldestExpiry time.Time
+	for key, menu := range c.menus {
+		if oldestExpiry.IsZero() || menu.expires.Before(oldestExpiry) {
+			oldest, oldestExpiry = key, menu.expires
+		}
+	}
+	key := packageChat{k.AccountID, k.ChatID}
+	if _, exists := c.menus[key]; !exists && len(c.menus) >= maxPackageMenus {
+		delete(c.menus, oldest)
+	}
+	c.menus[key] = packageMenu{choices: choices, expires: now.Add(packageMenuTTL)}
+}
+
+func (c *commerce) ClosePackageMenu(k bot.Key) {
+	c.menusMu.Lock()
+	defer c.menusMu.Unlock()
+	delete(c.menus, packageChat{k.AccountID, k.ChatID})
+}
+
+func (c *commerce) PickPackage(ctx context.Context, k bot.Key, number int) (string, bool, error) {
+	key := packageChat{k.AccountID, k.ChatID}
+	c.menusMu.Lock()
+	menu, ok := c.menus[key]
+	if !ok {
+		c.menusMu.Unlock()
+		return "", false, nil
+	}
+	if !time.Now().Before(menu.expires) {
+		delete(c.menus, key)
+		c.menusMu.Unlock()
+		return "Essa lista expirou. Digite *3* para ver os pacotes de novo.", true, nil
+	}
+	if number < 1 || number > len(menu.choices) {
+		c.menusMu.Unlock()
+		return fmt.Sprintf("Escolha um número de 1 a %d ou digite *menu* para sair da loja.", len(menu.choices)), true, nil
+	}
+	choice := menu.choices[number-1]
+	delete(c.menus, key)
+	c.menusMu.Unlock()
+	msg, err := c.Buy(ctx, k, fmt.Sprintf("%s:%d", choice.id, choice.version))
+	return msg, true, err
+}
 
 func (c *commerce) Buy(ctx context.Context, k bot.Key, selection string) (string, error) {
 	if c.provider == "off" {
@@ -73,11 +149,15 @@ func (c *commerce) Buy(ctx context.Context, k bot.Key, selection string) (string
 			return "", err
 		}
 		if len(offers) == 0 {
+			c.ClosePackageMenu(k)
 			return "Não temos pacotes disponíveis agora. Digite *2* para ver seus créditos.", nil
 		}
+		offers = offers[:min(len(offers), maxPackageChoices)]
+		c.openPackageMenu(k, offers)
 		return c.offerMenu(offers), nil
 	}
-	const invalidSelection = "Não reconheci esse código de pacote. Digite *3* e copie o comando completo da opção que você quer."
+	c.ClosePackageMenu(k)
+	const invalidSelection = "Não reconheci esse pacote. Digite *3* e responda com o número da opção que você quer."
 	if len(fields) != 1 {
 		return invalidSelection, nil
 	}
@@ -115,7 +195,7 @@ func (c *commerce) Buy(ctx context.Context, k bot.Key, selection string) (string
 	}
 	const pending = "Enquanto o pagamento estiver pendente, os créditos não entram. Depois da confirmação, digite *2* para conferir."
 	if c.provider == payment.ProviderMercadoPagoTest {
-		return fmt.Sprintf("*Mercado Pago • modo teste*\n%d créditos de teste — %s\n\nAbra o link com uma conta de comprador de teste. Não use dinheiro real.\n%s\n\n%s", order.Credits, brl(order.PriceCents), checkout.URL, pending), nil
+		return fmt.Sprintf("*Mercado Pago • modo teste*\n%d créditos de teste — %s\n\nAbra com uma conta de comprador de teste. Escolha *cartão de crédito* e use um cartão de teste com titular *APRO*. Não use saldo da carteira nem dinheiro real.\n%s\n\n%s", order.Credits, brl(order.PriceCents), checkout.URL, pending), nil
 	}
 	return fmt.Sprintf("*Pagamento pelo Mercado Pago*\n%d créditos — %s\n\nAbra o link oficial para pagar. Escolha Pix se estiver disponível.\n%s\n\n%s", order.Credits, brl(order.PriceCents), checkout.URL, pending), nil
 }
@@ -128,8 +208,8 @@ func (c *commerce) offerMenu(offers []store.Offer) string {
 	case payment.ProviderMercadoPagoTest:
 		mode = "Mercado Pago • modo teste. Use só uma conta de comprador de teste e não use dinheiro real."
 	}
-	lines := []string{"*Pacotes de créditos*", mode, "", "Para escolher, copie e envie o comando completo abaixo do pacote:"}
-	for _, o := range offers {
+	lines := []string{"🛍️ *Pacotes de créditos*", mode, ""}
+	for i, o := range offers {
 		credits := fmt.Sprintf("%d créditos", o.Credits)
 		if o.Credits == 1 {
 			credits = "1 crédito"
@@ -137,9 +217,9 @@ func (c *commerce) offerMenu(offers []store.Offer) string {
 		if o.Name != credits {
 			credits = o.Name + " · " + credits
 		}
-		lines = append(lines, "", fmt.Sprintf("*%s — %s*", credits, brl(o.PriceCents)), fmt.Sprintf("comprar %s:%d", o.ID, o.Version))
+		lines = append(lines, fmt.Sprintf("*%d* · %s — %s", i+1, credits, brl(o.PriceCents)))
 	}
-	lines = append(lines, "", "Para ver seus créditos, digite *2*. Para voltar ao menu, digite *menu*.")
+	lines = append(lines, "", "Responda só com o número do pacote para receber o link. Digite *menu* para sair da loja.")
 	return strings.Join(lines, "\n")
 }
 

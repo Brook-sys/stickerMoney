@@ -25,7 +25,7 @@ type MercadoPagoConfig struct {
 	AccessToken     string
 	WebhookSecret   string
 	NotificationURL string       // Optional HTTPS override; prefer the dashboard.
-	Sandbox         bool         // Select sandbox_init_point rather than init_point.
+	Sandbox         bool         // Select sandbox_init_point and allow test credit cards.
 	HTTPClient      *http.Client // Optional; redirects are disabled on a copy.
 }
 
@@ -78,6 +78,13 @@ func (m *MercadoPago) CreateCheckout(ctx context.Context, request CheckoutReques
 	type paymentMethods struct {
 		ExcludedTypes []paymentType `json:"excluded_payment_types"`
 	}
+	// Exclusions cover common non-Pix instruments, not a Pix-only allowlist.
+	// Only sandbox leaves credit cards available for test purchases.
+	var excluded []paymentType
+	if !m.sandbox {
+		excluded = append(excluded, paymentType{ID: "credit_card"})
+	}
+	excluded = append(excluded, paymentType{ID: "debit_card"}, paymentType{ID: "prepaid_card"}, paymentType{ID: "ticket"})
 	body := struct {
 		Items             []item         `json:"items"`
 		ExternalReference string         `json:"external_reference"`
@@ -88,11 +95,7 @@ func (m *MercadoPago) CreateCheckout(ctx context.Context, request CheckoutReques
 			UnitPrice: json.Number(fmt.Sprintf("%d.%02d", request.AmountCents/100, request.AmountCents%100))}},
 		ExternalReference: request.ExternalReference,
 		NotificationURL:   m.notificationURL,
-		// Exclusion requests cover common non-Pix instruments, not a Pix-only
-		// allowlist. Wallet and account-specific methods may still be offered.
-		PaymentMethods: paymentMethods{ExcludedTypes: []paymentType{
-			{ID: "credit_card"}, {ID: "debit_card"}, {ID: "prepaid_card"}, {ID: "ticket"},
-		}},
+		PaymentMethods:    paymentMethods{ExcludedTypes: excluded},
 	}
 	var result struct {
 		ID               string `json:"id"`

@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -174,6 +178,61 @@ func TestSandboxWebhookPendingDoesNotCredit(t *testing.T) {
 		b, err := db.Balance(t.Context(), "one", "two")
 		if w.Code != http.StatusOK || err != nil || b.Paid != step.credits {
 			t.Fatalf("status=%s code=%d credits=%d err=%v", step.status, w.Code, b.Paid, err)
+		}
+	}
+}
+
+type paymentRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f paymentRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSignedSandboxApprovalReachesLedgerExactlyOnce(t *testing.T) {
+	const secret = "webhook-test-fixture"
+	db := testDB(t)
+	_, err := db.CreateOrder(t.Context(), store.NewOrder{ID: "sandbox-order", Bot: "one", Chat: "two", OfferID: "dez", OfferVersion: 1, Provider: payment.ProviderMercadoPagoTest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, live, lookups := "pending", false, 0
+	gateway, err := payment.NewMercadoPago(payment.MercadoPagoConfig{AccessToken: "fixture", WebhookSecret: secret, Sandbox: true, HTTPClient: &http.Client{
+		Transport: paymentRoundTrip(func(r *http.Request) (*http.Response, error) {
+			lookups++
+			if r.Method != http.MethodGet || r.URL.Path != "/v1/payments/123" {
+				t.Fatalf("unexpected provider lookup: %s %s", r.Method, r.URL.Path)
+			}
+			body := fmt.Sprintf(`{"id":123,"live_mode":%t,"external_reference":"sandbox-order","collector_id":42,"currency_id":"BRL","transaction_amount":3,"status":%q}`, live, status)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := commerce{db: db, provider: payment.ProviderMercadoPagoTest, gateway: gateway, collector: "42", slots: make(chan struct{}, 1)}
+	mac := hmac.New(sha256.New, []byte(secret))
+	fmt.Fprint(mac, "id:123;request-id:fixture;ts:1700000000;")
+	signature := fmt.Sprintf("ts=1700000000,v1=%x", mac.Sum(nil))
+	for _, s := range []struct {
+		status              string
+		signed, live        bool
+		code, paid, lookups int
+	}{
+		{"approved", false, false, 401, 0, 0},
+		{"approved", true, true, 503, 0, 1},
+		{"pending", true, false, 200, 0, 2},
+		{"approved", true, false, 200, 10, 3},
+		{"approved", true, false, 200, 10, 4},
+	} {
+		status, live = s.status, s.live
+		r := httptest.NewRequest(http.MethodPost, "/webhook/pix?data.id=123&type=payment", strings.NewReader(`{"status":"approved"}`))
+		r.Header.Set("X-Request-Id", "fixture")
+		if s.signed {
+			r.Header.Set("X-Signature", signature)
+		}
+		w := httptest.NewRecorder()
+		c.webhook(w, r)
+		balance, err := db.Balance(t.Context(), "one", "two")
+		if w.Code != s.code || err != nil || balance.Paid != s.paid || lookups != s.lookups {
+			t.Fatalf("step %+v: HTTP %d, paid %d, lookups %d, err %v", s, w.Code, balance.Paid, lookups, err)
 		}
 	}
 }

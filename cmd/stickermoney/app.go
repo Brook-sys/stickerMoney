@@ -153,7 +153,7 @@ func runApp(parent context.Context, state string) error {
 					event := bot.Event{Key: bot.Key{AccountID: account, ChatID: m.chat, MessageID: m.id}, Private: true, Text: m.text, Attachment: m.attachment}
 					if m.size != 0 {
 						event.Video = &bot.Video{Ref: base64.RawStdEncoding.EncodeToString(m.ref), SizeBytes: m.size, MIME: m.mime}
-					} else if m.text != "" {
+					} else if m.text != "" || m.attachment != bot.NoAttachment {
 						fresh, err := db.RecordInbound(ctx, account, m.chat, m.id)
 						if err != nil {
 							report(errors.New("registro de entrada falhou"))

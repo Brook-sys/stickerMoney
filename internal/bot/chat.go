@@ -90,6 +90,9 @@ const (
 )
 
 func (e *Engine) videos(ctx context.Context, events []Event) error {
+	if shop, ok := e.shop.(NumberedShop); ok {
+		shop.ClosePackageMenu(events[0].Key)
+	}
 	unlock, err := e.lockChat(ctx, events[0].Key)
 	if err != nil {
 		return err
@@ -209,6 +212,9 @@ func admissionText(ids [outcomeCount][]int, n int, dupState State) string {
 
 func (e *Engine) command(parent context.Context, event Event) error {
 	if event.Attachment != NoAttachment {
+		if shop, ok := e.shop.(NumberedShop); ok {
+			shop.ClosePackageMenu(event.Key)
+		}
 		what := "um arquivo"
 		switch event.Attachment {
 		case Photo:
@@ -228,6 +234,22 @@ func (e *Engine) command(parent context.Context, event Event) error {
 	defer cancel()
 	var msg string
 	var err error
+	if shop, ok := e.shop.(NumberedShop); ok {
+		raw := strings.TrimSpace(event.Text)
+		if number, parseErr := strconv.Atoi(raw); parseErr == nil && number > 0 && strconv.Itoa(number) == raw {
+			if e.cfg.Workers > 0 && !e.stopping.Load() {
+				var handled bool
+				msg, handled, err = shop.PickPackage(ctx, event.Key, number)
+				if handled || err != nil {
+					return e.commandReply(parent, event.Key, msg, err)
+				}
+			} else {
+				shop.ClosePackageMenu(event.Key)
+			}
+		} else if intent != unknownIntent && intent != thanksIntent && intent != shopIntent {
+			shop.ClosePackageMenu(event.Key)
+		}
+	}
 	switch intent {
 	case menuIntent:
 		msg = helpText
@@ -283,10 +305,14 @@ func (e *Engine) command(parent context.Context, event Event) error {
 	default:
 		msg = "Ficou confuso? Sem problema. Eu transformo um vídeo em figurinha com som, mostro seu saldo e abro a loja.\n\nMande um vídeo ou digite *menu* para ver as opções."
 	}
+	return e.commandReply(parent, event.Key, msg, err)
+}
+
+func (e *Engine) commandReply(parent context.Context, key Key, msg string, err error) error {
 	if err != nil || msg == "" {
 		msg = "❌ Não consegui consultar isso agora. Digite *menu* para recomeçar ou *5* para falar com o suporte."
 	}
-	return errors.Join(err, e.text(parent, event.Key, msg))
+	return errors.Join(err, e.text(parent, key, msg))
 }
 
 func statusText(s State) string {
