@@ -8,244 +8,140 @@ import (
 	"strings"
 )
 
-// CostModel selects exactly one way of pricing compute resources.
-type CostModel string
-
-const (
-	CPUAndRAM    CostModel = "cpu_ram"
-	WorkerTime   CostModel = "worker"
-	FixedHosting CostModel = "fixed"
-)
-
-// Usage contains measured or explicitly estimated per-delivery quantities.
-// For the average scenario, divide total resource use across all attempts in
-// the window (including failures) by deliveries, not by attempts. High is a
-// separately specified stress scenario, not an inferred percentile of cost.
-// Nil values represent missing measurements; zero is an explicit value.
+// Usage contains available resource telemetry. Nil means unavailable, not zero.
+// The electricity simulation does not infer power or time from this telemetry.
 type Usage struct {
 	CPUSeconds, RAMGBHours, WorkerSeconds, ChargedGB *float64
 }
 
-// SimulationInput uses BRL, decimal GB and wall-clock hours where indicated.
-// PriceCents is the gross package price. Percent values are in [0,100], not
-// fractions. Sandbox estimates do not calculate tax obligations or round fees
-// by provider rules. FreeCohortCost must include free generation for members
-// of the stated cohort who never bought; do not also include it in Usage.
+func bounded(v, max float64) bool { return v >= 0 && v <= max }
+
 type SimulationInput struct {
-	PriceCents, Credits                                                               int64
-	Model                                                                             CostModel
-	Average, High                                                                     Usage
-	CPURate, RAMRate, WorkerRate, TransferRate                                        *float64
-	MonthlyHosting, MonthlyOtherFixed, StorageRate, MonthlyStoredGB, MonthlyPurchases *float64
-	FreeCohortCost, FreeCohortBuyers                                                  *float64
-	FreeCohortLabel                                                                   string
-	HumanHourlyRate, HumanMinutesPerPurchase                                          *float64
-	GatewayPercent, GatewayFixed, GatewayMinimum                                      *float64
-	RefundPercent, TaxPercent, TargetMarginPercent                                    *float64
+	TariffBRLPerKWh, PowerWatts, SecondsPerSticker float64
+	Quantity                                       int64
+	OtherPackageBRL, FixedFeeBRL                   float64
+	PercentageFee, MarginPercent                   float64
 }
 
 type Simulation struct {
-	Scenarios []Scenario
+	UnitKWh, PackageKWh                       float64
+	UnitElectricityBRL, PackageElectricityBRL float64
+	SuggestedPriceCents                       *int64
 }
 
-type Scenario struct {
-	Name                                                                                                        string
-	GrossBRL                                                                                                    float64
-	GatewayBRL, DirectPerDeliveryBRL, ConversionBRL, FreeBRL, SupportBRL, RefundBRL, TaxBRL, FixedAllocationBRL float64
-	ContributionBRL, AfterAllocationBRL                                                                         float64
-	BreakEvenCents, TargetPriceCents                                                                            *int64
-	MissingVariable, MissingFixed                                                                               []string
-}
-
-// Simulate forecasts full redemption in each scenario. Missing items are
-// explicitly reported; partial totals are not profit. Price recommendations
-// are withheld when required costs or volumes are not known.
+// Simulate estimates electricity at constant average power during processing.
+// Fees and margin are percentages of the gross price, not markup on costs.
 func Simulate(in SimulationInput) (Simulation, error) {
-	if in.PriceCents < 1 || in.PriceCents > 100_000_000 || in.Credits < 1 || in.Credits > 1_000_000 {
-		return Simulation{}, errors.New("preço em centavos ou quantidade de créditos inválidos")
+	if !bounded(in.TariffBRLPerKWh, 1e9) || !(in.PowerWatts > 0 && in.PowerWatts <= 1e9) || !(in.SecondsPerSticker > 0 && in.SecondsPerSticker <= 1e9) {
+		return Simulation{}, errors.New("Informe uma tarifa não negativa e valores positivos para potência e tempo (até 1 bilhão por campo).")
 	}
-	if in.Model != CPUAndRAM && in.Model != WorkerTime && in.Model != FixedHosting {
-		return Simulation{}, errors.New("selecione um modelo de processamento")
+	if in.Quantity < 1 || in.Quantity > 1_000_000 {
+		return Simulation{}, errors.New("Informe uma quantidade inteira entre 1 e 1.000.000 de figurinhas.")
 	}
-	for _, p := range []*float64{in.GatewayPercent, in.RefundPercent, in.TaxPercent, in.TargetMarginPercent} {
-		if p != nil && !bounded(*p, 100) {
-			return Simulation{}, errors.New("percentuais devem estar entre 0 e 100")
-		}
+	if !bounded(in.OtherPackageBRL, 1e9) || !bounded(in.FixedFeeBRL, 1e9) {
+		return Simulation{}, errors.New("Custos adicionais e taxa fixa devem estar entre R$ 0 e R$ 1 bilhão.")
 	}
-	for _, p := range []*float64{in.CPURate, in.RAMRate, in.WorkerRate, in.TransferRate, in.MonthlyHosting, in.MonthlyOtherFixed, in.StorageRate, in.MonthlyStoredGB, in.MonthlyPurchases, in.FreeCohortCost, in.FreeCohortBuyers, in.HumanHourlyRate, in.HumanMinutesPerPurchase, in.GatewayFixed, in.GatewayMinimum, in.Average.CPUSeconds, in.Average.RAMGBHours, in.Average.WorkerSeconds, in.Average.ChargedGB, in.High.CPUSeconds, in.High.RAMGBHours, in.High.WorkerSeconds, in.High.ChargedGB} {
-		if p != nil && !bounded(*p, 1e9) {
-			return Simulation{}, errors.New("valores devem ser finitos e estar entre 0 e 1 bilhão")
-		}
+	if !bounded(in.PercentageFee, 100) || !bounded(in.MarginPercent, 100) || in.PercentageFee+in.MarginPercent >= 100 {
+		return Simulation{}, errors.New("A taxa percentual e a margem devem ser não negativas e somar menos de 100%.")
 	}
-	if in.FreeCohortBuyers != nil && math.Trunc(*in.FreeCohortBuyers) != *in.FreeCohortBuyers || in.MonthlyPurchases != nil && math.Trunc(*in.MonthlyPurchases) != *in.MonthlyPurchases {
-		return Simulation{}, errors.New("volume mensal e tamanho da coorte devem ser inteiros")
+
+	unitKWh := in.PowerWatts * in.SecondsPerSticker / 3_600_000
+	packageKWh := unitKWh * float64(in.Quantity)
+	s := Simulation{
+		UnitKWh: unitKWh, PackageKWh: packageKWh,
+		UnitElectricityBRL: unitKWh * in.TariffBRLPerKWh, PackageElectricityBRL: packageKWh * in.TariffBRLPerKWh,
 	}
-	if in.Model != FixedHosting && in.MonthlyHosting != nil && *in.MonthlyHosting != 0 || in.Model != CPUAndRAM && (enabled(in.CPURate) || enabled(in.RAMRate)) || in.Model != WorkerTime && enabled(in.WorkerRate) {
-		return Simulation{}, errors.New("use somente as tarifas do modelo escolhido; não conte computação duas vezes")
+	cost := s.PackageElectricityBRL + in.OtherPackageBRL + in.FixedFeeBRL
+	priceCents := cost * 10_000 / (100 - (in.PercentageFee + in.MarginPercent))
+	// Match the price range of the existing simulator. Round estimates up to
+	// whole cents, allowing a few ulps at integer boundaries for float error.
+	const maxPriceCents = 100_000_000
+	nearest := math.Round(priceCents)
+	if nearest > 0 && math.Abs(priceCents-nearest) <= 8*(math.Nextafter(nearest, math.Inf(1))-nearest) {
+		priceCents = nearest
 	}
-	return Simulation{Scenarios: []Scenario{scenario(in, "Custo médio", in.Average), scenario(in, "Custo alto", in.High)}}, nil
+	if priceCents <= maxPriceCents {
+		cents := int64(math.Ceil(priceCents))
+		s.SuggestedPriceCents = &cents
+	}
+	return s, nil
 }
 
-func bounded(v, max float64) bool { return v >= 0 && v <= max }
-func enabled(p *float64) bool     { return p != nil && *p != 0 }
-
-type pieces struct{ missing []string }
-
-func (p *pieces) value(v *float64, name string) float64 {
-	if v == nil {
-		p.missing = append(p.missing, name)
-		return 0
-	}
-	return *v
-}
-
-func (p *pieces) multiply(rate, qty *float64, name string) float64 {
-	r := p.value(rate, name+" (tarifa)")
-	if r == 0 {
-		return 0
-	}
-	return r * p.value(qty, name+" (quantidade)")
-}
-
-func scenario(in SimulationInput, name string, use Usage) Scenario {
-	var variable, fixed pieces
-	s := Scenario{Name: name, GrossBRL: float64(in.PriceCents) / 100}
-	s.DirectPerDeliveryBRL = variable.multiply(in.TransferRate, use.ChargedGB, "Transferência")
-	switch in.Model {
-	case CPUAndRAM:
-		s.DirectPerDeliveryBRL += variable.multiply(in.CPURate, use.CPUSeconds, "CPU")/3600 + variable.multiply(in.RAMRate, use.RAMGBHours, "RAM")
-	case WorkerTime:
-		s.DirectPerDeliveryBRL += variable.multiply(in.WorkerRate, use.WorkerSeconds, "Worker ativo") / 3600
-	}
-	s.ConversionBRL = s.DirectPerDeliveryBRL * float64(in.Credits)
-	fixedMonthly := fixed.value(in.MonthlyOtherFixed, "Outros fixos mensais") + fixed.multiply(in.StorageRate, in.MonthlyStoredGB, "Armazenamento")
-	if in.Model == FixedHosting {
-		fixedMonthly += fixed.value(in.MonthlyHosting, "Hospedagem mensal")
-	}
-	if fixedMonthly > 0 {
-		if !enabled(in.MonthlyPurchases) {
-			fixed.missing = append(fixed.missing, "Compras mensais (volume positivo)")
-		} else {
-			s.FixedAllocationBRL = fixedMonthly / *in.MonthlyPurchases
-		}
-	}
-	free := variable.value(in.FreeCohortCost, "Custo de gratuidades na coorte")
-	if free > 0 {
-		if strings.TrimSpace(in.FreeCohortLabel) == "" {
-			variable.missing = append(variable.missing, "Definição/janela da coorte de gratuidades")
-		}
-		if !enabled(in.FreeCohortBuyers) {
-			variable.missing = append(variable.missing, "Compradores da coorte (volume positivo)")
-		} else {
-			s.FreeBRL = free / *in.FreeCohortBuyers
-		}
-	}
-	s.SupportBRL = variable.multiply(in.HumanHourlyRate, in.HumanMinutesPerPurchase, "Trabalho humano") / 60
-	gPct := variable.value(in.GatewayPercent, "Gateway percentual") / 100
-	gFixed := variable.value(in.GatewayFixed, "Gateway fixo")
-	gMin := variable.value(in.GatewayMinimum, "Piso do gateway")
-	refund := variable.value(in.RefundPercent, "Reembolsos") / 100
-	tax := variable.value(in.TaxPercent, "Tributos") / 100
-	s.GatewayBRL = math.Max(gMin, s.GrossBRL*gPct+gFixed)
-	s.RefundBRL, s.TaxBRL = s.GrossBRL*refund, s.GrossBRL*tax
-	variableCost := s.ConversionBRL + s.FreeBRL + s.SupportBRL
-	s.ContributionBRL = s.GrossBRL - s.GatewayBRL - variableCost - s.RefundBRL - s.TaxBRL
-	s.AfterAllocationBRL = s.ContributionBRL - s.FixedAllocationBRL
-	s.MissingVariable, s.MissingFixed = variable.missing, fixed.missing
-	if len(s.MissingVariable)+len(s.MissingFixed) == 0 {
-		total := variableCost + s.FixedAllocationBRL
-		s.BreakEvenCents = lowestPrice(total, refund+tax, gPct, gFixed, gMin)
-		if in.TargetMarginPercent != nil {
-			s.TargetPriceCents = lowestPrice(total, refund+tax+*in.TargetMarginPercent/100, gPct, gFixed, gMin)
-		}
-	}
-	return s
-}
-
-// The floor and percentage+fixed fee are alternatives; both inequalities
-// must hold to satisfy the margin against the larger fee. Search whole cents
-// instead of rounding an estimated fractional-cent result downward.
-func lowestPrice(cost, deductions, gatewayRate, gatewayFixed, gatewayMin float64) *int64 {
-	if deductions+gatewayRate >= 1 || deductions >= 1 {
-		return nil
-	}
-	ok := func(c int64) bool {
-		p := float64(c) / 100
-		available := p*(1-deductions) - math.Max(gatewayMin, p*gatewayRate+gatewayFixed)
-		// A boundary at a whole cent can differ by a few floating-point ulps
-		// after the preceding percent/cost calculations. Avoid a spurious cent
-		// in that case without rounding costs or changing fee semantics.
-		scale := math.Max(p, cost)
-		return available >= cost-8*(math.Nextafter(scale, math.Inf(1))-scale)
-	}
-	var low, high int64 = 1, 100_000_000
-	if !ok(high) {
-		return nil
-	}
-	for low < high {
-		mid := low + (high-low)/2
-		if ok(mid) {
-			high = mid
-		} else {
-			low = mid + 1
-		}
-	}
-	return &low
-}
-
-type simField struct{ Name, Label, Value string }
+type simField struct{ Name, Label, Value, InputMode string }
 
 func (h *Handler) simulator(w http.ResponseWriter, r *http.Request, csrf string) {
 	data := pageData{Title: "Simulador de preços", Mode: "simulator", CSRF: csrf}
-	in := SimulationInput{Model: CPUAndRAM}
-	status := http.StatusOK
-	value := func(name string) string { return strings.TrimSpace(r.PostForm.Get(name)) }
-	if r.Method == http.MethodPost {
-		in.Model = CostModel(value("model"))
-		in.FreeCohortLabel = value("cohort")
-	}
-	data.SimModel, data.CohortLabel = in.Model, in.FreeCohortLabel
-	invalid := false
-	data.SimFields = []simField{{"price", "Preço do pacote (centavos BRL)", value("price")}, {"credits", "Créditos (uso integral)", value("credits")}}
+	var in SimulationInput
+	var invalid string
 	for _, f := range []struct {
 		name, label string
-		dst         **float64
+		optional    bool
+		dst         *float64
 	}{
-		{"avg_cpu", "Médio: CPU por entrega (segundos)", &in.Average.CPUSeconds}, {"high_cpu", "Alto: CPU por entrega (segundos)", &in.High.CPUSeconds},
-		{"avg_ram", "Médio: RAM por entrega (GB-h)", &in.Average.RAMGBHours}, {"high_ram", "Alto: RAM por entrega (GB-h)", &in.High.RAMGBHours},
-		{"avg_worker", "Médio: worker ativo por entrega (segundos)", &in.Average.WorkerSeconds}, {"high_worker", "Alto: worker ativo por entrega (segundos)", &in.High.WorkerSeconds},
-		{"avg_gb", "Médio: transferência cobrada por entrega (GB)", &in.Average.ChargedGB}, {"high_gb", "Alto: transferência cobrada por entrega (GB)", &in.High.ChargedGB},
-		{"cpu", "CPU (R$/vCPU-h)", &in.CPURate}, {"ram", "RAM (R$/GB-h)", &in.RAMRate}, {"worker", "Worker ativo (R$/h)", &in.WorkerRate}, {"transfer", "Transferência cobrada (R$/GB)", &in.TransferRate},
-		{"hosting", "Hospedagem fixa incluindo CPU/RAM (R$/mês)", &in.MonthlyHosting}, {"other_fixed", "Outros custos fixos (R$/mês)", &in.MonthlyOtherFixed}, {"storage", "Armazenamento (R$/GB-mês)", &in.StorageRate}, {"stored", "Armazenamento médio (GB)", &in.MonthlyStoredGB}, {"monthly", "Compras pressupostas por mês", &in.MonthlyPurchases},
-		{"free", "Custo total de gratuidades da coorte (R$)", &in.FreeCohortCost}, {"buyers", "Compradores na coorte", &in.FreeCohortBuyers},
-		{"human", "Trabalho humano (R$/h)", &in.HumanHourlyRate}, {"minutes", "Trabalho humano (minutos/compra)", &in.HumanMinutesPerPurchase},
-		{"gateway_pct", "Gateway (%)", &in.GatewayPercent}, {"gateway_fixed", "Gateway fixo (R$/compra)", &in.GatewayFixed}, {"gateway_min", "Piso da tarifa (R$/compra)", &in.GatewayMinimum}, {"refund", "Reembolsos (% do bruto)", &in.RefundPercent}, {"tax", "Tributos (% do bruto)", &in.TaxPercent}, {"target", "Margem-alvo após rateio (% do bruto)", &in.TargetMarginPercent},
+		{"tariff", "Tarifa de energia (R$/kWh)", false, &in.TariffBRLPerKWh},
+		{"power", "Potência média durante o processamento (W)", false, &in.PowerWatts},
+		{"seconds", "Tempo de processamento por figurinha (s)", false, &in.SecondsPerSticker},
+		{"quantity", "Figurinhas no pacote", false, nil},
+		{"other_costs", "Outros custos por pacote (R$)", true, &in.OtherPackageBRL},
+		{"fixed_fee", "Taxa fixa por venda (R$)", true, &in.FixedFeeBRL},
+		{"fee_percent", "Taxa percentual sobre o preço (%)", true, &in.PercentageFee},
+		{"margin", "Margem desejada sobre o preço (%)", true, &in.MarginPercent},
 	} {
-		v := value(f.name)
-		data.SimFields = append(data.SimFields, simField{f.name, f.label, v})
-		if v == "" {
+		value := strings.TrimSpace(r.PostForm.Get(f.name))
+		field := simField{f.name, f.label, value, "decimal"}
+		if f.dst == nil {
+			field.InputMode = "numeric"
+		}
+		if f.optional {
+			data.SimOptional = append(data.SimOptional, field)
+			data.SimOptionsFilled = data.SimOptionsFilled || value != ""
+		} else {
+			data.SimRequired = append(data.SimRequired, field)
+		}
+		if r.Method != http.MethodPost || (f.optional && value == "") || invalid != "" {
 			continue
 		}
-		n, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", "."), 64)
-		if err != nil || !bounded(n, 1e9) {
-			invalid = true
-			continue
+
+		var err error
+		if f.dst == nil {
+			in.Quantity, err = strconv.ParseInt(value, 10, 64)
+		} else {
+			*f.dst, err = strconv.ParseFloat(strings.ReplaceAll(value, ",", "."), 64)
 		}
-		*f.dst = &n
+		if err != nil || len(value) > 32 || strings.Trim(value, "0123456789,.") != "" {
+			invalid = f.label
+		}
 	}
+	status := http.StatusOK
 	if r.Method == http.MethodPost {
-		var e1, e2 error
-		in.PriceCents, e1 = strconv.ParseInt(value("price"), 10, 64)
-		in.Credits, e2 = strconv.ParseInt(value("credits"), 10, 64)
-		if invalid || e1 != nil || e2 != nil || len(in.FreeCohortLabel) > 200 {
-			data.Message = "Confira os campos numéricos e a descrição da coorte."
-			status = http.StatusBadRequest
-		} else if result, err := Simulate(in); err != nil {
+		if invalid != "" {
+			data.Message = "Confira o valor de: " + invalid + ". Use vírgula ou ponto para decimais, sem separador de milhar."
+			h.render(w, http.StatusBadRequest, data)
+			return
+		}
+		if result, err := Simulate(in); err != nil {
 			data.Message = err.Error()
 			status = http.StatusBadRequest
 		} else {
-			data.Simulation = &result
+			data.SimResults = []dataRow{
+				{"Consumo por figurinha", simDecimal(result.UnitKWh, 9) + " kWh"},
+				{"Consumo do pacote", simDecimal(result.PackageKWh, 9) + " kWh"},
+				{"Custo de energia por figurinha", "R$ " + simDecimal(result.UnitElectricityBRL, 6)},
+				{"Custo de energia do pacote", "R$ " + simDecimal(result.PackageElectricityBRL, 6)},
+			}
+			if result.SuggestedPriceCents != nil {
+				data.SimPrice = strings.ReplaceAll(brl(*result.SuggestedPriceCents), ".", ",")
+			}
 		}
 	}
 	h.render(w, status, data)
+}
+
+func simDecimal(v float64, places int) string {
+	min := math.Pow10(-places)
+	if v > 0 && v < min {
+		return "< " + strings.ReplaceAll(strconv.FormatFloat(min, 'f', places, 64), ".", ",")
+	}
+	n := strconv.FormatFloat(v, 'f', places, 64)
+	return strings.ReplaceAll(strings.TrimRight(strings.TrimRight(n, "0"), "."), ".", ",")
 }

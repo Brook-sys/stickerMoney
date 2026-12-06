@@ -14,6 +14,26 @@ a{color:#106148}a:focus-visible,button:focus-visible,input:focus-visible,select:
 input:not([type=checkbox]):not([type=hidden]),select{display:block;width:100%;margin-top:.35rem;padding:.6rem .7rem;border:1px solid #a9bab1;border-radius:.45rem;background:white;color:inherit;font:inherit}input[type=checkbox]{accent-color:#0e6046}
 button,.button{display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:.45rem;padding:.6rem .9rem;min-height:2.65rem;background:#0d654b;color:white;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}button:hover,.button:hover{background:#094934}.secondary{background:white;color:#174a38;border-color:#a7bdb1}.secondary:hover{background:#eaf4ee}.actions{margin-top:1rem}
 fieldset{margin:1rem 0;border:1px solid #d6e2dc;border-radius:.5rem}dt{font-weight:650}dd{margin:0 0 .6rem}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.7rem;border-bottom:1px solid #e0e8e4}th{font-size:.875rem;color:#405a4e}.scroll{overflow:auto}.warning,.success,.mode{padding:.65rem .85rem;border-radius:.45rem}.warning{background:#fff0d1;color:#542e00}.success{background:#ddf5e7;color:#154c32}.mode{display:inline-block;background:#e4eee9;color:#29453a;font-size:.9rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:0 1rem}
+{{if eq .Mode "metrics"}}
+.metrics{--metric-border:#d8e6df;--metric-muted:#476458;color:#152721;overflow-wrap:anywhere}
+.metrics>section,.metrics-filters{margin:1rem 0;padding:clamp(.85rem,3vw,1.5rem);border:1px solid var(--metric-border);border-radius:.8rem;background:#fff}
+.metrics-filters fieldset{margin:0 0 1rem;min-inline-size:0}.metrics-filters legend{font-weight:700}
+.metrics-filters .actions{margin-top:.8rem}.metrics-filters p:last-child{margin-bottom:0}
+.metrics-kpis,.metrics-charts{display:grid;gap:.75rem}
+.metrics-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));margin:.9rem 0 0}
+.metrics-kpis>div{min-width:0;padding:.9rem 1rem;background:#f0f8f3;border:1px solid var(--metric-border);border-top:3px solid #117456;border-radius:.65rem}
+.metrics-kpis dt{color:var(--metric-muted);font-size:.9rem}.metrics-kpis dd{margin:.2rem 0 0;font-size:clamp(1.25rem,4vw,1.75rem);font-weight:750;line-height:1.25;font-variant-numeric:tabular-nums}
+.metrics-charts{grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));align-items:start}
+.metrics-chart{--chart-fill:#117456;min-width:0;padding:.8rem;border:1px solid var(--metric-border);border-radius:.65rem}
+.metrics-chart:nth-child(2){--chart-fill:#265f89}.metrics-chart:nth-child(3){--chart-fill:#655096}
+.metrics-chart h3{font-size:1rem;margin:0}.metrics-chart p{font-size:.82rem;margin:0 0 .65rem}
+.metrics-bars{margin:0}.metrics-bars>div,.metrics-bars dd{display:grid;gap:.4rem;align-items:center}.metrics-bars>div{grid-template-columns:max-content minmax(0,1fr);margin:.22rem 0;font-variant-numeric:tabular-nums;font-size:.8rem}
+.metrics-bars dd{grid-template-columns:minmax(0,1fr) minmax(3ch,max-content);margin:0}.metrics-bar{display:block;height:.56rem;background:#e7efea;border-radius:.2rem;overflow:hidden}.metrics-bar>span{display:block;height:100%;background:var(--chart-fill);border-radius:inherit}.metrics-bar-count{text-align:right}
+.metrics-empty{background:#f4f7f6;padding:.8rem 1rem;border-radius:.5rem;margin-bottom:0}
+.metrics .grid dd{margin-bottom:.75rem}.metrics .scroll{margin-top:.8rem}.metrics .scroll:focus-visible{outline:3px solid #16765a;outline-offset:2px}
+.metrics details{margin-top:.9rem}.metrics summary{font-weight:700;cursor:pointer}.metrics summary:focus-visible{outline:3px solid #16765a;outline-offset:3px}
+.metrics table caption{text-align:left;font-weight:700;padding:0 .7rem .4rem}.metrics tbody th{font:inherit;color:inherit;font-weight:600}
+{{end}}
 </style></head>
 <body>
 <header><nav aria-label="Menu principal"><span class="wordmark">StickerMoney</span>{{if ne .Mode "login"}}<a href="/offers" {{if or (eq .Mode "offers") (eq .Mode "edit")}}aria-current="page"{{end}}>Pacotes</a>{{if .BrandingEnabled}}<a href="/branding" {{if eq .Mode "branding"}}aria-current="page"{{end}}>Marca das figurinhas</a>{{end}}<a href="/metrics" {{if eq .Mode "metrics"}}aria-current="page"{{end}}>Métricas</a><a href="/simulator" {{if eq .Mode "simulator"}}aria-current="page"{{end}}>Simulador</a>{{if not .PrivateHTTP}}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sair</button></form>{{end}}{{end}}</nav></header>
@@ -41,13 +61,14 @@ fieldset{margin:1rem 0;border:1px solid #d6e2dc;border-radius:.5rem}dt{font-weig
 <label><input type="checkbox" name="active" value="yes" {{if .Offer.Active}}checked{{end}}> Ativo</label>
 <div class="actions"><button type="submit">Salvar pacote</button><a class="button secondary" href="/offers">Cancelar</a></div></form>
 {{else if eq .Mode "branding"}}
-<p class="muted">A marca vale para as próximas figurinhas e não altera o áudio.</p>
+<p class="muted">As alterações valem para as próximas figurinhas. Envie um vídeo novo para conferir; as figurinhas já enviadas não mudam.</p>
+<p class="muted">A configuração é separada por ambiente. Salvar em teste não altera a marca em produção.</p>
 <form class="card editor" method="post" action="/branding/save">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Branding.Version}}">
 <label>Pacote da figurinha <input name="package" maxlength="80" value="{{.Branding.Package}}"></label>
 <label>Autor <input name="author" maxlength="80" value="{{.Branding.Author}}"></label>
-<small>Preencha nome do pacote e autor juntos, ou deixe os dois em branco. A exibição depende do WhatsApp.</small>
-<label>Texto na figurinha <input name="mark" maxlength="24" placeholder="Feito com StickerMoney" value="{{.Branding.Mark}}"><small>Aparece no canto inferior direito. Deixe em branco para não mostrar texto.</small></label>
+<small>Preencha pacote e autor juntos ou deixe ambos em branco. São dados da figurinha, não texto na imagem; alguns clientes do WhatsApp não os exibem.</small>
+<label>Marca visível na imagem <input name="mark" maxlength="24" placeholder="Feito com StickerMoney" value="{{.Branding.Mark}}"><small>Até 24 caracteres, no canto inferior direito. Se estiver em branco, a figurinha sai sem texto visível.</small></label>
 <div class="actions"><button type="submit">Salvar marca</button></div></form>
 {{else if eq .Mode "preview"}}
 <p>Revise antes de confirmar. A confirmação expira em cinco minutos ou ao gerar outra prévia nesta sessão.</p>
@@ -58,7 +79,9 @@ fieldset{margin:1rem 0;border:1px solid #d6e2dc;border-radius:.5rem}dt{font-weig
 {{with .BrandingChange}}<div class="grid"><section><h2>Antes</h2>{{template "branding" .Before}}</section><section><h2>Depois</h2>{{template "branding" .After}}</section></div>{{end}}
 <form method="post" action="/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="preview" value="{{.PreviewID}}"><button>Confirmar alteração</button> {{if .BrandingChange}}<a href="/branding">Voltar à marca</a>{{else}}<a href="/offers">Voltar aos pacotes</a>{{end}}</form>
 {{else if eq .Mode "metrics"}}
-<form method="get" action="/metrics">
+<div class="metrics">
+<form class="metrics-filters" method="get" action="/metrics" aria-labelledby="metrics-period">
+<h2 id="metrics-period">Período e filtros</h2>
 <label>Período <select name="period"><option value="today" {{if eq .Period "today"}}selected{{end}}>Hoje</option><option value="7" {{if eq .Period "7"}}selected{{end}}>Últimos 7 dias</option><option value="30" {{if eq .Period "30"}}selected{{end}}>Últimos 30 dias</option></select></label>
 <fieldset class="grid"><legend>Filtros de tentativas</legend>
 {{range .TelemetryFilters}}
@@ -67,30 +90,37 @@ fieldset{margin:1rem 0;border:1px solid #d6e2dc;border-radius:.5rem}dt{font-weig
 {{if eq .Label "Credit"}}<label>Origem do crédito <input name="credit" value="{{.Value}}" maxlength="100"></label>{{end}}
 {{if eq .Label "Min"}}<label>Duração mínima de saída (s) <input name="min_duration" type="number" min="0" max="86400" step="any" value="{{.Value}}"></label>{{end}}
 {{if eq .Label "Max"}}<label>Duração máxima de saída (s) <input name="max_duration" type="number" min="0" max="86400" step="any" value="{{.Value}}"></label>{{end}}
-{{end}}</fieldset><button>Aplicar filtros</button></form>
-<p>{{.Interval}}</p>
-<section><h2>Atividade comercial</h2>{{template "rows" .Business}}</section>
-<section><h2>Diagnóstico</h2><p>Fila, recursos, conexão e reservas abertas são observações atuais, não totais do período.</p>{{template "rows" .Operations}}</section>
-<section><h2>Telemetria de processamento</h2><p>Os dados de tentativas incluem falhas e repetições quando registradas. Pico de memória do conversor não equivale a GB-h de RAM.</p>{{template "rows" .Telemetry}}
-{{if .TelemetrySamples}}<p>O histograma usa cinco faixas de largura igual entre mínimo e máximo (ou uma faixa se todos os valores forem iguais).</p><div class="scroll"><table><thead><tr><th>Medição</th><th>N</th><th>Média</th><th>Máximo</th><th>p50</th><th>p95</th><th>Histograma</th></tr></thead><tbody>{{range .TelemetrySamples}}<tr><td>{{.Label}}</td><td>{{.Samples}}</td><td>{{.Mean}}</td><td>{{.Maximum}}</td><td>{{.P50}}</td><td>{{.P95}}</td><td>{{.Histogram}}</td></tr>{{end}}</tbody></table></div>{{end}}
-{{if .Trend}}<h3>Tendência diária na amostra</h3>{{template "rows" .Trend}}{{end}}</section>
+{{end}}<p class="muted">Perfil, resultado, origem do crédito e duração se aplicam apenas à telemetria.</p></fieldset>
+<div class="actions"><button>Aplicar filtros</button>{{if .TelemetryFiltered}}<a class="button secondary" href="/metrics?period={{.Period}}">Limpar filtros de tentativas</a>{{end}}</div>
+<p class="muted"><small>{{.Interval}}</small></p></form>
+<section aria-labelledby="metrics-overview"><h2 id="metrics-overview">Visão geral do período</h2>
+<p class="muted">Zero indica que nada foi registrado; “Sem dados” indica informação indisponível.</p>
+<dl class="metrics-kpis">{{range .Highlights}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl></section>
+<section aria-labelledby="metrics-activity"><h2 id="metrics-activity">Atividade por dia</h2>
+{{with .Activity}}{{if .Series}}<p class="muted">Contagens por dia no fuso do painel. O dia atual está em andamento. Cada gráfico usa sua própria escala.</p>
+<div class="metrics-charts">{{range .Series}}<div class="metrics-chart"><h3>{{.Label}}</h3><p class="muted">Maior contagem diária: {{.Max}}</p>
+<dl class="metrics-bars">{{range .Bars}}<div><dt>{{.Label}}</dt><dd><span class="metrics-bar" aria-hidden="true"><span style="width:{{.Width}}%"></span></span><span class="metrics-bar-count">{{.Value}}</span></dd></div>{{end}}</dl></div>{{end}}</div>
+{{else}}<p class="metrics-empty">{{.Message}}</p>{{end}}{{end}}</section>
+<section aria-labelledby="metrics-business"><h2 id="metrics-business">Detalhes comerciais</h2>{{template "rows" .Business}}</section>
+<section aria-labelledby="metrics-snapshot"><h2 id="metrics-snapshot">Estado atual</h2><p class="muted">Retrato do momento da consulta, independente do período selecionado.</p>{{template "rows" .Snapshot}}</section>
+<section aria-labelledby="metrics-diagnostics"><h2 id="metrics-diagnostics">Diagnóstico do período</h2><p class="muted">Entregas marcadas como incertas podem já ter sido resolvidas. As latências mostram a mediana (p50) e o p95, com o tamanho da amostra.</p>{{template "rows" .Operations}}</section>
+<section aria-labelledby="metrics-telemetry"><h2 id="metrics-telemetry">Telemetria de processamento</h2><p class="muted">A amostra inclui falhas e novas tentativas quando registradas. O pico de memória não mede o uso de RAM ao longo do tempo (GB-h).</p>{{template "rows" .Telemetry}}
+{{if .Trend}}<details><summary>Tentativas por dia na amostra</summary><p class="muted">Somente dias com tentativas na amostra filtrada; não é uma contagem total do período.</p>{{template "rows" .Trend}}</details>{{end}}
+{{if .TelemetrySamples}}<details><summary>Distribuição das medições</summary><p class="muted">O histograma usa cinco faixas de largura igual entre mínimo e máximo (ou uma faixa se todos os valores forem iguais).</p><div class="scroll" tabindex="0" role="region" aria-label="Tabela de medições com rolagem horizontal"><table><caption>Resumo das medições da amostra</caption><thead><tr><th scope="col">Medição</th><th scope="col">N</th><th scope="col">Média</th><th scope="col">Máximo</th><th scope="col">p50</th><th scope="col">p95</th><th scope="col">Histograma</th></tr></thead><tbody>{{range .TelemetrySamples}}<tr><th scope="row">{{.Label}}</th><td>{{.Samples}}</td><td>{{.Mean}}</td><td>{{.Maximum}}</td><td>{{.P50}}</td><td>{{.P95}}</td><td>{{.Histogram}}</td></tr>{{end}}</tbody></table></div></details>{{end}}
+</section></div>
 {{else if eq .Mode "simulator"}}
-<p>A simulação não altera pacotes nem pedidos. Os dois cenários pressupõem uso integral dos créditos. Campo em branco significa custo ou medição desconhecida; use zero somente quando confirmado.</p>
-<p>No cenário médio, divida os recursos de todas as tentativas pagas, inclusive falhas e retries, pelas entregas pagas no período. No alto, informe premissas de estresse; um p95 por recurso não é p95 de custo. Não use o pico de RAM como GB-h. Informe a gratuidade da coorte separadamente, incluindo quem nunca comprou e sem repetir custos já rateados.</p>
+<p>Estime o gasto de energia para processar uma figurinha e um pacote completo. Simular não altera ofertas, preços ativos nem pedidos.</p>
+<p>Use a tarifa da sua conta de luz, a potência média do equipamento e o tempo para converter um vídeo (não a duração da figurinha). O cálculo estima o consumo durante a conversão; não inclui o tempo ocioso.</p>
 <form method="post" action="/simulator"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label>Modelo de processamento <select name="model"><option value="cpu_ram" {{if eq .SimModel "cpu_ram"}}selected{{end}}>CPU e RAM</option><option value="worker" {{if eq .SimModel "worker"}}selected{{end}}>Worker ativo</option><option value="fixed" {{if eq .SimModel "fixed"}}selected{{end}}>Hospedagem fixa</option></select></label>
-<label>Definição/janela da coorte de gratuidades <input name="cohort" maxlength="200" value="{{.CohortLabel}}"></label>
-<fieldset class="grid"><legend>Premissas em BRL</legend>{{range .SimFields}}<label>{{.Label}} <input name="{{.Name}}" inputmode="decimal" maxlength="32" value="{{.Value}}" {{if or (eq .Name "price") (eq .Name "credits")}}required{{end}}></label>{{end}}</fieldset>
-<button>Calcular simulação</button></form>
-{{with .Simulation}}<h2>Projeção para uso integral</h2><p>Estimativa em BRL, sem regras de arredondamento do gateway: taxa = maior valor entre piso e percentual + fixo. Totais parciais não são lucro líquido.</p>
-<div class="grid">{{range .Scenarios}}<section><h3>{{.Name}}</h3>
-{{if .MissingVariable}}<p class="warning">Custos variáveis não estimados:</p><ul>{{range .MissingVariable}}<li>{{.}}</li>{{end}}</ul>{{end}}
-{{if .MissingFixed}}<p class="warning">Rateio incompleto:</p><ul>{{range .MissingFixed}}<li>{{.}}</li>{{end}}</ul>{{end}}
-<dl><dt>Receita bruta</dt><dd>{{amount .GrossBRL}}</dd><dt>Gateway estimado</dt><dd>{{amount .GatewayBRL}}</dd>
-<dt>Custo direto estimado por entrega</dt><dd>{{amount .DirectPerDeliveryBRL}}</dd><dt>Conversões para todos os créditos</dt><dd>{{amount .ConversionBRL}}</dd><dt>Gratuidades atribuídas por compra</dt><dd>{{amount .FreeBRL}}</dd><dt>Trabalho humano por compra</dt><dd>{{amount .SupportBRL}}</dd><dt>Reembolsos estimados</dt><dd>{{amount .RefundBRL}}</dd><dt>Tributos estimados</dt><dd>{{amount .TaxBRL}}</dd><dt>Rateio por compra</dt><dd>{{amount .FixedAllocationBRL}}</dd>
-<dt>Margem de contribuição antes de fixos{{if .MissingVariable}} (parcial){{end}}</dt><dd>{{amount .ContributionBRL}}</dd>
-<dt>Resultado por compra após rateio{{if or .MissingVariable .MissingFixed}} (parcial){{end}}</dt><dd>{{amount .AfterAllocationBRL}}</dd>
-<dt>Preço de equilíbrio</dt><dd>{{with .BreakEvenCents}}{{brl .}}{{else}}Sem estimativa ou inviável{{end}}</dd><dt>Preço para margem-alvo</dt><dd>{{with .TargetPriceCents}}{{brl .}}{{else}}Sem estimativa ou inviável{{end}}</dd></dl></section>{{end}}</div>{{end}}
+<fieldset class="grid"><legend>Dados para a estimativa</legend>{{range .SimRequired}}<label>{{.Label}} <input name="{{.Name}}" inputmode="{{.InputMode}}" maxlength="32" value="{{.Value}}" required></label>{{end}}</fieldset>
+<details{{if .SimOptionsFilled}} open{{end}}><summary>Adicionar custos, taxas ou margem (opcional)</summary>
+<p>Campos em branco ficam fora da conta. Inclua somente custos que ainda não estejam no cálculo de energia.</p>
+<fieldset class="grid"><legend>Valores para o preço sugerido</legend>{{range .SimOptional}}<label>{{.Label}} <input name="{{.Name}}" inputmode="{{.InputMode}}" maxlength="32" value="{{.Value}}"></label>{{end}}</fieldset></details>
+<button>Calcular estimativa</button></form>
+{{if .SimResults}}<section><h2>Estimativa de energia</h2>{{template "rows" .SimResults}}
+<h3>Preço sugerido do pacote</h3>
+{{if .SimPrice}}<p><strong>{{.SimPrice}}</strong></p>{{else}}<p>Sem sugestão: o preço calculado ultrapassa o limite do simulador (R$ 1 milhão).</p>{{end}}
+<p>A sugestão usa apenas os valores informados e arredonda o preço para cima no centavo final. Sem extras, cobre apenas a energia estimada; não é preço de mercado nem estimativa de lucro líquido.</p></section>{{end}}
 {{end}}
 </main></body></html>
 {{define "offer"}}<dl><dt>Nome</dt><dd>{{.Name}}</dd><dt>Preço</dt><dd>{{brl .PriceCents}}</dd><dt>Créditos</dt><dd>{{.Credits}}</dd><dt>Ordem</dt><dd>{{.SortOrder}}</dd><dt>Estado</dt><dd>{{if .Active}}Ativo{{else}}Inativo{{end}}</dd></dl>{{end}}

@@ -302,7 +302,7 @@ func TestConcurrentConfirmationIsSingleUse(t *testing.T) {
 	}
 }
 
-func TestMetricsAndSimulatorPages(t *testing.T) {
+func TestMetricsPage(t *testing.T) {
 	now := time.Date(2026, 3, 5, 2, 0, 0, 0, time.UTC)
 	people, buyers, purchases, gross := int64(4), int64(1), int64(2), int64(600)
 	connected := false
@@ -310,26 +310,15 @@ func TestMetricsAndSimulatorPages(t *testing.T) {
 	s := &fakeStore{metrics: Metrics{People: &people, Buyers: &buyers, Purchases: &purchases, GrossCents: &gross, WhatsAppConnected: &connected}, telemetry: AttemptPage{Attempts: []Attempt{{At: now.Add(-time.Minute), Convert: &one}, {At: now.Add(-time.Minute), Convert: &two}}, Truncated: true}}
 	h := newTestHandler(t, s)
 	h.now = func() time.Time { return now }
-	cookie, csrf := signIn(t, h)
+	cookie, _ := signIn(t, h)
 	w := request(h, "GET", "/metrics?period=7&profile=v1&min_duration=1", nil, cookie, "")
 	expect(t, w, 200)
 	if s.window.Start.Day() != 26 || s.window.Start.Month() != time.February || s.window.Start.Location().String() != "TEST" || s.query.Profile != "v1" || s.query.MinOutputSeconds != 1 || s.query.Limit != telemetryLimit {
 		t.Fatalf("bad query %#v", s.query)
 	}
-	for _, text := range []string{"Sem dados", "Desconectada", "R$ 3.00 (n=2)", "Amostra parcial", "2026-03-04", "1.500 s (n=2)"} {
+	for _, text := range []string{"Sem dados", "Desconectada", "R$ 3,00 (n=2)", "Amostra parcial", "2026-03-04", "1,500 s (n=2)"} {
 		if !strings.Contains(w.Body.String(), text) {
 			t.Fatalf("missing output %q", text)
 		}
-	}
-	expect(t, request(h, "GET", "/simulator", nil, cookie, ""), 200)
-	w = request(h, "POST", "/simulator", url.Values{"csrf": {csrf}, "price": {"300"}, "credits": {"10"}, "model": {"fixed"}, "hosting": {"120"}, "monthly": {"60"}}, cookie, testOrigin)
-	expect(t, w, 200)
-	for _, text := range []string{"parcial", "Custo alto", "R$ 2.000000"} {
-		if !strings.Contains(w.Body.String(), text) {
-			t.Fatalf("missing output %q", text)
-		}
-	}
-	if len(s.changes) != 0 || len(s.sales) != 0 {
-		t.Fatal("simulation has side effects")
 	}
 }

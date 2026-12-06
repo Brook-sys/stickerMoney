@@ -117,6 +117,19 @@ type Cohort struct {
 	FreeBeforeFirstPurchase int64
 }
 
+// ActivityDay contains period aggregates, never individual records. Start is
+// the beginning of the local calendar bucket.
+type ActivityDay struct {
+	Start                                     time.Time
+	Purchases, FreeDeliveries, PaidDeliveries int64
+}
+
+// ActivityStore returns all calendar buckets intersecting a window, including
+// measured zeros. Implementations must cap the window at 30 calendar days.
+type ActivityStore interface {
+	DailyActivity(context.Context, Window) ([]ActivityDay, error)
+}
+
 // TelemetryStore is an optional Store extension used by the diagnostics page.
 // A nil measurement is unavailable. Observations must exclude identifiers and
 // use stable profiles/controlled dimension values, not raw filenames/errors.

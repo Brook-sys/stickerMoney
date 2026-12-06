@@ -78,12 +78,12 @@ func TestBrandingSaveButtonWritesAndShowsSuccess(t *testing.T) {
 	if !strings.Contains(page.Body.String(), `action="/branding/save"`) || !strings.Contains(page.Body.String(), "Salvar marca") {
 		t.Fatal("direct save missing")
 	}
-	values := url.Values{"csrf": {csrf}, "version": {field(t, page, "version")}, "package": {"Figurinhas"}, "author": {"Equipe"}, "mark": {"Feito aqui"}}
+	values := url.Values{"csrf": {csrf}, "version": {field(t, page, "version")}, "package": {" Figurinhas "}, "author": {"Equipe "}, "mark": {" Feito aqui "}}
 	expect(t, request(h, "POST", "/branding/save", values, cookie, "https://other.example.test"), 403)
 	saved := request(h, "POST", "/branding/save", values, cookie, testOrigin)
 	expect(t, saved, 303)
 	page = request(h, "GET", saved.Header().Get("Location"), nil, cookie, "")
-	if s.branding.Mark != "Feito aqui" || !strings.Contains(page.Body.String(), "Alterações salvas.") || !strings.Contains(page.Body.String(), `value="Feito aqui"`) {
+	if s.branding.Package != "Figurinhas" || s.branding.Author != "Equipe" || s.branding.Mark != "Feito aqui" || !strings.Contains(page.Body.String(), "Alterações salvas.") || !strings.Contains(page.Body.String(), `value="Feito aqui"`) {
 		t.Fatal("save did not persist or display success")
 	}
 	expect(t, request(h, "POST", "/branding/save", values, cookie, testOrigin), 409)

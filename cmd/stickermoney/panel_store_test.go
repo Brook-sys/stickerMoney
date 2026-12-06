@@ -4,12 +4,54 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/Brook-sys/stickerMoney/internal/store"
 )
+
+func TestPrivatePanelBrandingSurvivesReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), databaseName("mercadopago"))
+	db, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	h, err := makePanel(settings{adminPrivate: true, provider: "mercadopago"}, panelStore{db: db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin = "http://localhost:18081"
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, origin+"/branding", nil))
+	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.Body.String())
+	if page.Code != http.StatusOK || len(csrf) != 2 || len(page.Result().Cookies()) != 1 {
+		t.Fatalf("could not open private branding form: HTTP %d", page.Code)
+	}
+	v := url.Values{"csrf": {csrf[1]}, "version": {"0"}, "package": {" Meu pacote "}, "author": {" Autora "}, "mark": {" Minha marca "}}
+	r := httptest.NewRequest(http.MethodPost, origin+"/branding/save", strings.NewReader(v.Encode()))
+	r.Header.Set("Origin", origin)
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.AddCookie(page.Result().Cookies()[0])
+	resp := httptest.NewRecorder()
+	h.ServeHTTP(resp, r)
+	if resp.Code != http.StatusSeeOther || resp.Header().Get("Location") != "/branding?saved=1" {
+		t.Fatalf("branding save: HTTP %d", resp.Code)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.StickerBranding(t.Context())
+	if err != nil || got.Version != 1 || got.Package != "Meu pacote" || got.Author != "Autora" || got.Mark != "Minha marca" {
+		t.Fatalf("branding did not survive reopen: %+v (%v)", got, err)
+	}
+}
 
 func TestPanelEditsRealSQLiteWithoutChangingExistingOrder(t *testing.T) {
 	db := testDB(t)

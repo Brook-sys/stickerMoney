@@ -87,7 +87,7 @@ func New(config Config, store Store) (*Handler, error) {
 	if config.Location == nil {
 		config.Location = time.UTC
 	}
-	page, err := template.New("panel").Funcs(template.FuncMap{"brl": brl, "amount": decimalAmount}).Parse(panelHTML)
+	page, err := template.New("panel").Funcs(template.FuncMap{"brl": brl}).Parse(panelHTML)
 	if err != nil {
 		return nil, err
 	}

@@ -35,47 +35,87 @@ type pageData struct {
 	OfferChange                 *OfferChange
 	SalesChange                 *SalesChange
 	Period, Interval            string
-	Business, Operations        []dataRow
+	Highlights, Business        []dataRow
+	Snapshot, Operations        []dataRow
+	Activity                    activityView
+	TelemetryFiltered           bool
 	Telemetry, TelemetryFilters []dataRow
 	TelemetrySamples            []distribution
 	Trend                       []dataRow
-	SimFields                   []simField
-	SimModel                    CostModel
-	CohortLabel                 string
-	Simulation                  *Simulation
+	SimRequired, SimOptional    []simField
+	SimOptionsFilled            bool
+	SimResults                  []dataRow
+	SimPrice                    string
 }
 
-func brl(cents int64) string              { return fmt.Sprintf("R$ %.2f", float64(cents)/100) }
-func decimalAmount(amount float64) string { return fmt.Sprintf("R$ %.6f", amount) }
+func brl(cents int64) string { return fmt.Sprintf("R$ %.2f", float64(cents)/100) }
 func count(n *int64) string {
 	if n == nil {
 		return noData
 	}
-	return strconv.FormatInt(*n, 10)
+	return groupDigits(strconv.FormatInt(*n, 10))
 }
+
+func groupDigits(digits string) string {
+	sign := ""
+	if strings.HasPrefix(digits, "-") {
+		sign, digits = "-", digits[1:]
+	}
+	var b strings.Builder
+	b.WriteString(sign)
+	for i := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteByte(digits[i])
+	}
+	return b.String()
+}
+
+func localDecimal(s string) string {
+	mantissa, exponent, scientific := strings.Cut(s, "e")
+	if scientific {
+		return localDecimal(mantissa) + "e" + exponent
+	}
+	whole, fraction, hasFraction := strings.Cut(s, ".")
+	if hasFraction {
+		return groupDigits(whole) + "," + fraction
+	}
+	return groupDigits(whole)
+}
+
 func amount(n *int64) string {
 	if n == nil {
 		return noData
 	}
-	return brl(*n)
+	whole, fraction := *n/100, *n%100
+	if *n < 0 {
+		return fmt.Sprintf("−R$ %s,%02d", groupDigits(strconv.FormatInt(-whole, 10)), -fraction)
+	}
+	return fmt.Sprintf("R$ %s,%02d", groupDigits(strconv.FormatInt(whole, 10)), fraction)
 }
 func ratio(top, bottom *int64, divisor float64, unit string) string {
 	if top == nil || bottom == nil || *bottom <= 0 {
 		return noData
 	}
-	return fmt.Sprintf("%s%.2f (n=%d)", unit, float64(*top)/float64(*bottom)/divisor, *bottom)
+	v := strconv.FormatFloat(float64(*top)/float64(*bottom)/divisor, 'f', 2, 64)
+	return fmt.Sprintf("%s%s (n=%s)", unit, localDecimal(v), count(bottom))
 }
+func fixedDecimal(n float64, precision int) string {
+	return localDecimal(strconv.FormatFloat(n, 'f', precision, 64))
+}
+
 func size(n *int64) string {
 	if n == nil {
 		return noData
 	}
-	return fmt.Sprintf("%.2f MiB", float64(*n)/(1<<20))
+	return fixedDecimal(float64(*n)/(1<<20), 2) + " MiB"
 }
 func duration(d *time.Duration) string {
 	if d == nil {
 		return noData
 	}
-	return fmt.Sprintf("%.3f s", d.Seconds())
+	return fixedDecimal(d.Seconds(), 3) + " s"
 }
 func latency(v Latency) string {
 	if v.Samples <= 0 {
@@ -109,7 +149,8 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request, csrf string) {
 		return
 	}
 	now := h.now().In(h.config.Location)
-	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, h.config.Location).AddDate(0, 0, -(days - 1))
+	noon := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, h.config.Location)
+	start := localMidnight(noon.AddDate(0, 0, -(days - 1)))
 	window := Window{Start: start, End: now}
 	tq := TelemetryQuery{Window: window, Profile: q.Get("profile"), Outcome: q.Get("outcome"), Credit: q.Get("credit"), Limit: telemetryLimit}
 	for _, v := range []string{tq.Profile, tq.Outcome, tq.Credit} {
@@ -120,6 +161,10 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request, csrf string) {
 	}
 	for name, dest := range map[string]*float64{"min_duration": &tq.MinOutputSeconds, "max_duration": &tq.MaxOutputSeconds} {
 		if v := q.Get(name); v != "" {
+			if len(v) > 32 {
+				http.Error(w, "Duração inválida.", http.StatusBadRequest)
+				return
+			}
 			num, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", "."), 64)
 			if err != nil || !bounded(num, 86400) {
 				http.Error(w, "Duração inválida.", http.StatusBadRequest)
@@ -147,18 +192,22 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request, csrf string) {
 		sales = "Pausadas"
 	}
 	data := pageData{Title: "Métricas e diagnóstico", Mode: "metrics", CSRF: csrf, Period: period, Interval: h.config.Location.String() + " — " + interval(window)}
+	data.Highlights = []dataRow{
+		{"Pessoas únicas", count(m.People)}, {"Compras confirmadas", count(m.Purchases)},
+		{"Gerações pagas entregues", count(m.PaidDelivered)}, {"Líquido conciliado", amount(m.NetCents)},
+	}
 	data.Business = []dataRow{
-		{"Pessoas únicas", count(m.People)}, {"Novas", count(m.NewPeople)}, {"Recorrentes", count(m.ReturningPeople)},
-		{"Compradores únicos", count(m.Buyers)}, {"Compras confirmadas", count(m.Purchases)}, {"Pedidos pagos sem concessão", count(m.PaidWithoutGrant)}, {"Reembolsos", count(m.Refunds)},
-		{"Bruto confirmado", amount(m.GrossCents)}, {"Valor reembolsado", amount(m.RefundedCents)}, {"Líquido conciliado", amount(m.NetCents)},
-		{"Gerações grátis entregues", count(m.FreeDelivered)}, {"Gerações pagas entregues", count(m.PaidDelivered)},
+		{"Pessoas novas", count(m.NewPeople)}, {"Pessoas recorrentes", count(m.ReturningPeople)},
+		{"Compradores únicos", count(m.Buyers)}, {"Reembolsos", count(m.Refunds)},
+		{"Bruto confirmado", amount(m.GrossCents)}, {"Valor reembolsado", amount(m.RefundedCents)},
+		{"Gerações grátis entregues", count(m.FreeDelivered)},
 		{"Compras por comprador", ratio(m.Purchases, m.Buyers, 1, "")}, {"Ticket médio", ratio(m.GrossCents, m.Purchases, 100, "R$ ")},
 		{"Gerações pagas por compra (razão de atividade, não consumo por pacote)", ratio(m.PaidDelivered, m.Purchases, 1, "")},
 	}
 	if m.Cohort != nil {
 		c := m.Cohort
 		data.Business = append(data.Business, dataRow{"Coorte de aquisição", c.Definition + " — " + interval(c.Window)},
-			dataRow{"Funil da coorte: pessoas → receberam grátis → primeira compra após grátis", fmt.Sprintf("%d → %d → %d", c.People, c.ReceivedFree, c.FirstBuyersAfterFree)},
+			dataRow{"Funil da coorte: pessoas → receberam grátis → primeira compra após grátis", count(&c.People) + " → " + count(&c.ReceivedFree) + " → " + count(&c.FirstBuyersAfterFree)},
 			dataRow{"Gerações grátis antes da primeira compra por comprador na coorte", ratio(&c.FreeBeforeFirstPurchase, &c.FirstBuyers, 1, "")})
 	} else {
 		data.Business = append(data.Business, dataRow{"Coorte de aquisição", noData})
@@ -171,13 +220,17 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request, csrf string) {
 		}
 	}
 	if m.ContainerCPUPercent != nil {
-		cpu = fmt.Sprintf("%.2f%%", *m.ContainerCPUPercent)
+		cpu = fixedDecimal(*m.ContainerCPUPercent, 2) + "%"
+	}
+	data.Snapshot = []dataRow{
+		{"Sessão do WhatsApp", wa}, {"Novas vendas", sales}, {"Tarefas na fila", count(m.Queue)},
+		{"Pedidos pagos sem concessão", count(m.PaidWithoutGrant)}, {"Reservas pendentes", count(m.PendingReservations)},
+		{"Idade da tarefa mais antiga na fila", duration(m.OldestQueued)}, {"Workers ativos / limite", count(m.ActiveWorkers) + " / " + count(m.WorkerLimit)},
+		{"Memória do contêiner", size(m.ContainerRAMBytes)}, {"CPU do contêiner", cpu}, {"Disco temporário livre", size(m.TempDiskFreeBytes)},
+		{"Última alteração da sessão", stamp(m.WhatsAppChanged, h.config.Location)}, {"Última conciliação", stamp(m.LastReconciliation, h.config.Location)},
 	}
 	data.Operations = []dataRow{
-		{"Sessão WhatsApp", wa}, {"Última alteração da sessão", stamp(m.WhatsAppChanged, h.config.Location)}, {"Novas vendas", sales}, {"Última conciliação", stamp(m.LastReconciliation, h.config.Location)},
-		{"Falhas", count(m.Failures)}, {"Reservas pendentes", count(m.PendingReservations)}, {"Cortes", count(m.Cuts)}, {"Recusas", count(m.Rejections)}, {"Entregas incertas", count(m.Uncertain)},
-		{"Memória do container", size(m.ContainerRAMBytes)}, {"CPU do container", cpu}, {"Disco temporário livre", size(m.TempDiskFreeBytes)},
-		{"Jobs na fila", count(m.Queue)}, {"Idade do job mais antigo", duration(m.OldestQueued)}, {"Workers ativos / limite", count(m.ActiveWorkers) + " / " + count(m.WorkerLimit)},
+		{"Falhas", count(m.Failures)}, {"Cortes", count(m.Cuts)}, {"Recusas", count(m.Rejections)}, {"Entregas marcadas como incertas", count(m.Uncertain)},
 		{"Espera", latency(m.Wait)}, {"Conversão", latency(m.Convert)}, {"Entrega", latency(m.Deliver)},
 	}
 	for i, e := range m.Errors {
@@ -186,7 +239,8 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request, csrf string) {
 		}
 		data.Operations = append(data.Operations, dataRow{"Erros: " + e.Category, count(&e.Count)})
 	}
-	data.TelemetryFilters = []dataRow{{"Profile", tq.Profile}, {"Outcome", tq.Outcome}, {"Credit", tq.Credit}, {"Min", q.Get("min_duration")}, {"Max", q.Get("max_duration")}}
+	data.TelemetryFilters = []dataRow{{"Profile", tq.Profile}, {"Outcome", tq.Outcome}, {"Credit", tq.Credit}, {"Min", durationFilterValue(tq.MinOutputSeconds)}, {"Max", durationFilterValue(tq.MaxOutputSeconds)}}
+	data.TelemetryFiltered = tq.Profile != "" || tq.Outcome != "" || tq.Credit != "" || tq.MinOutputSeconds > 0 || tq.MaxOutputSeconds > 0
 	if ts, ok := h.store.(TelemetryStore); ok {
 		result, err := ts.AttemptTelemetry(r.Context(), tq)
 		if err != nil || len(result.Attempts) > telemetryLimit {
@@ -197,17 +251,29 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request, csrf string) {
 	} else {
 		data.Telemetry = []dataRow{{"Telemetria de tentativas", "Não integrada"}}
 	}
+	data.Activity = makeActivityView(r.Context(), h.store, window, days)
 	h.render(w, http.StatusOK, data)
+}
+
+func durationFilterValue(v float64) string {
+	if v == 0 {
+		return ""
+	}
+	return strconv.FormatFloat(v, 'g', -1, 64)
 }
 
 func summarizeTelemetry(data *pageData, page AttemptPage, loc *time.Location) {
 	n := len(page.Attempts)
 	data.Telemetry = []dataRow{{"Tentativas na amostra", strconv.Itoa(n)}}
 	if page.Truncated {
-		data.Telemetry = append(data.Telemetry, dataRow{"Amostra parcial", "Limite de tentativas atingido; reduza o intervalo ou use filtros."})
+		data.Telemetry = append(data.Telemetry, dataRow{"Amostra parcial", "Limite de registros atingido. Reduza o período para tentar obter uma amostra completa."})
 	}
 	if n == 0 {
-		data.Telemetry = append(data.Telemetry, dataRow{"Medições", noData})
+		message := "Nenhuma tentativa corresponde ao período e aos filtros."
+		if page.Truncated {
+			message = "Nenhuma correspondência na amostra parcial. Não é possível concluir que não houve tentativas."
+		}
+		data.Telemetry = append(data.Telemetry, dataRow{"Medições", message})
 		return
 	}
 	type item struct {
@@ -271,7 +337,7 @@ func summarizeTelemetry(data *pageData, page AttemptPage, loc *time.Location) {
 			}
 			bins[bin]++
 		}
-		show := func(v float64) string { return strconv.FormatFloat(v, 'g', 6, 64) }
+		show := func(v float64) string { return localDecimal(strconv.FormatFloat(v, 'g', 6, 64)) }
 		hist := show(min) + " a " + show(max) + ": " + fmt.Sprint(bins)
 		if max == min {
 			hist = show(min) + ": " + strconv.Itoa(count)
@@ -288,7 +354,7 @@ func summarizeTelemetry(data *pageData, page AttemptPage, loc *time.Location) {
 		d := days[k]
 		v := fmt.Sprintf("%d tentativas; média de conversão: %s", d.tries, noData)
 		if d.converted > 0 {
-			v = fmt.Sprintf("%d tentativas; média de conversão: %.3f s (n=%d)", d.tries, d.seconds/float64(d.converted), d.converted)
+			v = fmt.Sprintf("%d tentativas; média de conversão: %s s (n=%d)", d.tries, fixedDecimal(d.seconds/float64(d.converted), 3), d.converted)
 		}
 		data.Trend = append(data.Trend, dataRow{k, v})
 	}

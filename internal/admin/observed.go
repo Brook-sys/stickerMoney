@@ -6,7 +6,7 @@ import (
 )
 
 func appendResourceAverages(data *pageData, page AttemptPage) {
-	label := "Recursos por entrega (inclui falhas e retries)"
+	label := "Recursos por entrega (inclui falhas e novas tentativas)"
 	if page.Truncated || page.Deliveries == nil || *page.Deliveries <= 0 {
 		data.Telemetry = append(data.Telemetry, dataRow{label, "Sem dados da seleção completa e de suas entregas distintas"})
 		return
@@ -26,16 +26,15 @@ func appendResourceAverages(data *pageData, page AttemptPage) {
 	} {
 		amount := noData
 		if v.value != nil {
-			amount = strconv.FormatFloat(*v.value, 'g', 6, 64)
+			amount = localDecimal(strconv.FormatFloat(*v.value, 'g', 6, 64))
 		}
 		data.Telemetry = append(data.Telemetry, dataRow{v.name, amount})
 	}
 }
 
 // ResourceSummary aggregates measurements without treating missing values as
-// zero. Costing callers can use PerDelivery as the average simulation input;
-// Total includes failed attempts and retries. It does not include peak RAM as
-// an approximation for GB-h.
+// zero. Total includes failed attempts and retries. It does not include peak
+// RAM as an approximation for GB-h.
 type ResourceSummary struct {
 	Attempts, Deliveries           int
 	Total, PerAttempt, PerDelivery Usage

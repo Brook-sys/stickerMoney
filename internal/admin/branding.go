@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Brook-sys/stickerMoney/internal/media"
 )
@@ -46,7 +47,9 @@ func (h *Handler) branding(w http.ResponseWriter, r *http.Request, key, csrf str
 		http.Error(w, "Formulário de marca inválido.", http.StatusBadRequest)
 		return
 	}
-	after := BrandingSettings{Version: version, Branding: media.Branding{Package: v("package"), Author: v("author"), Mark: v("mark")}}
+	after := BrandingSettings{Version: version, Branding: media.Branding{
+		Package: strings.TrimSpace(v("package")), Author: strings.TrimSpace(v("author")), Mark: strings.TrimSpace(v("mark")),
+	}}
 	if err := after.Validate(); err != nil {
 		h.render(w, http.StatusBadRequest, pageData{Title: "Marca das figurinhas", Mode: "branding", CSRF: csrf, Branding: after, Message: err.Error()})
 		return

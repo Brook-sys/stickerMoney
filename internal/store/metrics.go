@@ -48,7 +48,7 @@ func (s *Store) RecordStage(ctx context.Context, m StageMetric) error {
 // StageMetrics returns a bounded chronological raw sample of aggregate-safe
 // measurements in [from,to); callers should use a timeout for admin queries.
 func (s *Store) StageMetrics(ctx context.Context, from, to time.Time, limit int) ([]StageMetric, error) {
-	if !from.Before(to) || limit < 1 || limit > 10000 {
+	if to.Before(from) || limit < 1 || limit > 10000 {
 		return nil, ErrInvalid
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT m.job_id,m.attempt,m.stage,m.profile,m.outcome,m.wall_ns,m.cpu_ns,m.peak_bytes,m.input_bytes,m.output_bytes,m.output_ns,m.at,COALESCE(j.credit,'')
@@ -102,7 +102,7 @@ type Stats struct {
 }
 
 func (s *Store) Stats(ctx context.Context, from, to time.Time) (st Stats, err error) {
-	if !from.Before(to) {
+	if to.Before(from) {
 		return Stats{}, ErrInvalid
 	}
 	var oldest int64

@@ -186,6 +186,18 @@ func (p panelStore) Metrics(ctx context.Context, w admin.Window) (admin.Metrics,
 	}
 	return m, nil
 }
+func (p panelStore) DailyActivity(ctx context.Context, w admin.Window) ([]admin.ActivityDay, error) {
+	days, err := p.db.DailyActivity(ctx, w.Start, w.End)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]admin.ActivityDay, 0, len(days))
+	for _, d := range days {
+		result = append(result, admin.ActivityDay(d))
+	}
+	return result, nil
+}
+
 func latency(vals []time.Duration) admin.Latency {
 	if len(vals) == 0 {
 		return admin.Latency{}
