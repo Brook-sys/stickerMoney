@@ -14,7 +14,7 @@ func TestWorkerRecordsFailedProbeWithoutCharging(t *testing.T) {
 	repo := appStore{db: testDB(t)}
 	cfg := bot.DefaultConfig()
 	observed := make(chan struct{}, 1)
-	cfg.Observe = func(o bot.Observation) { repo.observe(o); observed <- struct{}{} }
+	cfg.Observe = func(o bot.Observation) bool { recorded := repo.observe(o); observed <- struct{}{}; return recorded }
 	e, err := bot.New(cfg, repo, new(testTransport), bot.ConvertFunc(convertSticker), nil)
 	if err != nil {
 		t.Fatal(err)

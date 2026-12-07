@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -10,7 +11,7 @@ func TestObserveCommittedAttempt(t *testing.T) {
 	s, transport := &fakeStore{credits: 1}, &fakeTransport{}
 	observed := make(chan Observation, 1)
 	cfg := reasonableConfig()
-	cfg.Observe = func(o Observation) { observed <- o }
+	cfg.Observe = func(o Observation) bool { observed <- o; return false }
 	cpu := 2 * time.Millisecond
 	peak := int64(1024)
 	convert := ConvertFunc(func(context.Context, []byte) (Sticker, error) {
@@ -37,6 +38,40 @@ func TestObserveCommittedAttempt(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("missing observation")
+	}
+}
+
+func TestFailureNoticeOnlyClaimsConfirmedDiagnostic(t *testing.T) {
+	for _, saved := range []bool{false, true} {
+		s, transport := &fakeStore{credits: 1}, &fakeTransport{}
+		cfg := reasonableConfig()
+		var called bool
+		cfg.Observe = func(o Observation) bool {
+			called = true
+			if len(o.Diagnostics) == 0 || o.Diagnostics[0].Code != "audio_missing" {
+				t.Fatalf("missing diagnostic: %+v", o.Diagnostics)
+			}
+			return saved
+		}
+		e, err := New(cfg, s, transport, ConvertFunc(func(context.Context, []byte) (Sticker, error) {
+			return Sticker{Diagnostics: []MediaDiagnostic{{Stage: "probe", Code: "audio_missing", Severity: "error"}}}, ErrInvalidMedia
+		}), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		handle(t, e, video("chat", "v"))
+		job, ok, err := s.Claim(t.Context())
+		if err != nil || !ok {
+			t.Fatalf("claim: %v %v", ok, err)
+		}
+		e.process(t.Context(), job)
+		if !called || len(transport.texts) != 2 {
+			t.Fatalf("missing failure notification: %v", transport.texts)
+		}
+		msg := transport.texts[1]
+		if strings.Contains(msg, "Registrei o problema") != saved || !strings.Contains(msg, "sem áudio") || !strings.Contains(msg, "não usei seu crédito") {
+			t.Fatalf("saved=%v: %q", saved, msg)
+		}
 	}
 }
 

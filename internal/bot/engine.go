@@ -24,9 +24,10 @@ type Config struct {
 	// OnError receives fixed operational categories from workers. It must be
 	// safe for concurrent calls and return promptly.
 	OnError func(error)
-	// Observe runs once after a worker completion is committed. It must be
+	// Observe runs once after a worker completion is committed. It returns true
+	// only if an error diagnostic was saved for technical review. It must be
 	// safe for concurrent calls and return promptly; it is not a durable outbox.
-	Observe func(Observation)
+	Observe func(Observation) bool
 }
 
 func DefaultConfig() Config {

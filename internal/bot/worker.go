@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+func conversionTip(diagnostics []MediaDiagnostic, fallback string) string {
+	for _, d := range diagnostics {
+		if d.Severity != "error" {
+			continue
+		}
+		switch {
+		case d.Stage == "probe" && d.Code == "audio_missing":
+			return "O vídeo veio sem áudio. Abra o vídeo na galeria e veja se tem som. Depois mande de novo com o áudio ligado."
+		case d.Stage == "probe" && d.Code == "duration_out_of_range":
+			return "Corte na galeria um trecho de alguns segundos que tenha som e mande só esse trecho."
+		case d.Stage == "webp" && d.Code == "output_size":
+			return "A figurinha ficou grande demais. Tente mandar um trecho mais curto do vídeo, com som."
+		}
+	}
+	return fallback
+}
+
 func (e *Engine) worker(ctx context.Context) {
 	ticker := time.NewTicker(e.cfg.PollInterval)
 	defer ticker.Stop()
@@ -97,9 +114,9 @@ func (e *Engine) process(parent context.Context, job Job) {
 	observation.OutputSeconds, observation.Cut, observation.Stats = sticker.Seconds, sticker.Cut, sticker.Stats
 	if err != nil || ctx.Err() != nil {
 		if errors.Is(err, ErrInvalidMedia) {
-			fail("invalid_input", invalidTip)
+			fail("invalid_input", conversionTip(sticker.Diagnostics, invalidTip))
 		} else {
-			fail("conversion", "Tente mandar o vídeo novamente.")
+			fail("conversion", conversionTip(sticker.Diagnostics, "Tente mandar o vídeo novamente."))
 		}
 		return
 	}
@@ -166,10 +183,11 @@ func (e *Engine) complete(parent context.Context, observation Observation, c Com
 		return
 	}
 	e.signal()
-	if e.cfg.Observe != nil {
-		e.cfg.Observe(observation)
-	}
+	recorded := e.cfg.Observe != nil && e.cfg.Observe(observation)
 	if msg != "" {
+		if recorded && (c.State == Failed || c.State == Uncertain) {
+			msg += " Registrei o problema para a equipe técnica analisar."
+		}
 		e.terminalNotice(parent, job, msg)
 	}
 }

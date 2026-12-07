@@ -194,14 +194,23 @@ func (a appStore) Maintain(ctx context.Context, now time.Time, ttl, delay time.D
 func (a appStore) CancelQueued(ctx context.Context, k bot.Key) (bot.Job, bool, error) {
 	return lookup(a.db.CancelQueuedForUser(ctx, k.AccountID, k.ChatID, "user_cancel"))
 }
-func (a appStore) observe(o bot.Observation) {
+func (a appStore) observe(o bot.Observation) bool {
 	id, attempt, err := jobFence(o.ID)
 	if err != nil {
-		return
+		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	m := store.StageMetric{JobID: id, Attempt: attempt, Profile: "ffmpeg-webp-opus-v1", Outcome: string(o.Outcome), At: time.Now()}
+	recorded := false
+	// Save diagnostics before best-effort stage metrics so they get first use of the deadline.
+	for _, d := range o.Diagnostics {
+		if err := a.db.RecordMediaDiagnostic(ctx, store.MediaDiagnostic{JobID: id, Attempt: attempt, Stage: d.Stage, Code: d.Code, Severity: d.Severity, Detail: d.Detail, At: m.At}); err != nil {
+			report(errors.New("diagnóstico de mídia não gravado"))
+		} else if d.Severity == "error" {
+			recorded = true
+		}
+	}
 	for _, part := range []struct {
 		stage string
 		wall  time.Duration
@@ -229,11 +238,7 @@ func (a appStore) observe(o bot.Observation) {
 			break
 		}
 	}
-	for _, d := range o.Diagnostics {
-		if err := a.db.RecordMediaDiagnostic(ctx, store.MediaDiagnostic{JobID: id, Attempt: attempt, Stage: d.Stage, Code: d.Code, Severity: d.Severity, Detail: d.Detail, At: m.At}); err != nil {
-			report(errors.New("diagnóstico de mídia não gravado"))
-		}
-	}
+	return recorded
 }
 func (a appStore) JobState(ctx context.Context, fence string) (bot.State, error) {
 	id, _, err := jobFence(fence)

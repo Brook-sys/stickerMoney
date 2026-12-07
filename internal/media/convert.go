@@ -190,10 +190,14 @@ func convertMP4(ctx context.Context, input []byte, branding Branding, framing Fr
 	if audio < 0 && (!dimensionsRejected || compatible) {
 		out.note(stage, "audio_missing", "error")
 	}
-	if duration < 0.2 || duration > 180 {
+	maxDuration := 180.0
+	if compatible {
+		maxDuration = 300
+	}
+	if duration < 0.2 || duration > maxDuration {
 		out.note(stage, "duration_out_of_range", "error")
 	}
-	if duration < 0.2 || duration > 180 || video < 0 || audio < 0 {
+	if duration < 0.2 || duration > maxDuration || video < 0 || audio < 0 {
 		return out, ErrInput
 	}
 	seconds := min(duration, MaxSeconds)
@@ -207,12 +211,15 @@ func convertMP4(ctx context.Context, input []byte, branding Branding, framing Fr
 	}
 	filter := videoFilter(framing, branding.Mark != "")
 	stage = "webp"
-	videoArgs := func(quality string) []string {
-		return append(append([]string(nil), base...), "-y", "-map", fmt.Sprintf("0:%d", video), "-an", "-vf", filter, "-c:v", "libwebp_anim", "-threads", "1", "-quality", quality, "-loop", "0", "-fs", strconv.Itoa(maxOutput), webp)
+	type webpPass struct{ quality, filter string }
+	passes := []webpPass{{"45", filter}}
+	if compatible {
+		passes = append(passes, webpPass{"25", filter}, webpPass{"12", strings.Replace(filter, "fps=10,", "fps=6,", 1)})
 	}
 	var w []byte
-	for _, quality := range []string{"45", "25"} {
-		log, err := runEncoder(ctx, dir, videoArgs(quality))
+	for i, pass := range passes {
+		args := append(append([]string(nil), base...), "-y", "-map", fmt.Sprintf("0:%d", video), "-an", "-vf", pass.filter, "-c:v", "libwebp_anim", "-threads", "1", "-quality", pass.quality, "-loop", "0", "-fs", strconv.Itoa(maxOutput), webp)
+		log, err := runEncoder(ctx, dir, args)
 		out.commandNote(ctx, stage, log, err)
 		if err != nil {
 			return out, fmt.Errorf("encoding WebP: %w", err)
@@ -225,10 +232,14 @@ func convertMP4(ctx context.Context, input []byte, branding Branding, framing Fr
 		if err == nil {
 			break
 		}
-		if !compatible || quality != "45" || !errors.Is(err, errOutputSize) {
+		if i+1 >= len(passes) || !errors.Is(err, errOutputSize) {
 			return out, err
 		}
-		out.note(stage, "reduced_quality_for_size", "warning")
+		if i == 0 {
+			out.note(stage, "reduced_quality_for_size", "warning")
+		} else {
+			out.note(stage, "reduced_fps_for_size", "warning")
+		}
 	}
 	if compatible {
 		var wrapped bool
