@@ -73,7 +73,7 @@ func naturalIntent(normalized string) intent {
 	switch {
 	case words["suporte"] || words["atendente"] || words["atendimento"]:
 		return supportIntent
-	case words["comprar"] || words["preco"] || words["precos"] || words["pacotes"]:
+	case words["comprar"] || words["preco"] || words["precos"] || words["pacotes"] || (words["quanto"] && (words["custa"] || words["custam"])):
 		return shopIntent
 	case words["saldo"] || words["creditos"] || words["credito"]:
 		return balanceIntent

@@ -140,6 +140,40 @@ func (c *commerce) PickPackage(ctx context.Context, k bot.Key, number int) (stri
 	return msg, true, err
 }
 
+func (c *commerce) BuyPackage(ctx context.Context, k bot.Key, request bot.PackageRequest) (string, error) {
+	if c.provider == "off" {
+		return c.Buy(ctx, k, "")
+	}
+	paused, err := c.db.SalesPaused(ctx)
+	if err != nil {
+		return "", err
+	}
+	if paused {
+		return salesPausedText, nil
+	}
+	if request.Credits < 0 || request.PriceCents < 0 || (request.Credits == 0 && request.PriceCents == 0) {
+		return "Não reconheci o pacote. Digite *pacotes* para ver as opções.", nil
+	}
+	offers, err := c.db.ListOffers(ctx, true)
+	if err != nil {
+		return "", err
+	}
+	var match store.Offer
+	for _, offer := range offers {
+		if (request.Credits != 0 && offer.Credits != request.Credits) || (request.PriceCents != 0 && offer.PriceCents != request.PriceCents) {
+			continue
+		}
+		if match.ID != "" {
+			return "Encontrei mais de um pacote que combina com seu pedido. Digite *pacotes* e escolha pelo número da lista.", nil
+		}
+		match = offer
+	}
+	if match.ID == "" {
+		return "Não encontrei um pacote ativo com esse valor ou quantidade. Digite *pacotes* para ver as opções e os preços de agora.", nil
+	}
+	return c.Buy(ctx, k, fmt.Sprintf("%s:%d", match.ID, match.Version))
+}
+
 func (c *commerce) Buy(ctx context.Context, k bot.Key, selection string) (string, error) {
 	if c.provider == "off" {
 		return "Compras indisponíveis por enquanto. Digite *2* para ver seus créditos.", nil
@@ -245,7 +279,7 @@ func (c *commerce) offerMenu(offers []store.Offer) string {
 		}
 		lines = append(lines, fmt.Sprintf("*%d* · %s — %s", i+1, credits, brl(o.PriceCents)))
 	}
-	lines = append(lines, "", "Responda só com o número do pacote para receber o link. Digite *menu* para sair da loja.")
+	lines = append(lines, "", "Para receber o link, mande o número da opção, o preço do pacote ou escreva quantos créditos quer. Digite *menu* para sair da loja.")
 	return strings.Join(lines, "\n")
 }
 

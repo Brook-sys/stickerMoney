@@ -244,6 +244,15 @@ func (e *Engine) command(parent context.Context, event Event) error {
 	defer cancel()
 	var msg string
 	var err error
+	if request, ok := parsePackageRequest(event.Text); ok {
+		if e.cfg.Workers == 0 || e.stopping.Load() {
+			return e.commandReply(parent, event.Key, pausedText, nil)
+		}
+		if shop, ok := e.shop.(PackageRequestShop); ok {
+			msg, err = shop.BuyPackage(ctx, event.Key, request)
+			return e.commandReply(parent, event.Key, msg, err)
+		}
+	}
 	if shop, ok := e.shop.(NumberedShop); ok {
 		raw := strings.TrimSpace(event.Text)
 		if number, parseErr := strconv.Atoi(raw); parseErr == nil && number > 0 && strconv.Itoa(number) == raw {
@@ -274,7 +283,7 @@ func (e *Engine) command(parent context.Context, event Event) error {
 			if offers, offerErr := shop.AdOffers(ctx); offerErr != nil {
 				e.report("ad offers unavailable")
 			} else if offers != "" {
-				msg += "\n\n" + offers + "\n\nQuer fazer mais figurinhas? Digite *pacotes* para escolher. Prefere experimentar primeiro? Manda seu vídeo!"
+				msg += "\n\n" + offers + "\n\nJá escolheu um pacote? Mande o preço atual ou escreva quantos créditos quer. Pra ver as opções, digite *pacotes*. Prefere testar primeiro? Manda seu vídeo!"
 			}
 		}
 	case createIntent:

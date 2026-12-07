@@ -25,7 +25,7 @@ func TestOfferMenuShowsVersionedChoicesAndPaymentMode(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, want := range []string{
-				"*Pacotes de créditos*", tc.mode, "Responda só com o número", "*menu*",
+				"*Pacotes de créditos*", tc.mode, "mande o número da opção", "*menu*",
 				"*1* · 10 créditos — R$ 3,00",
 				"*2* · 30 créditos — R$ 5,99",
 				"*3* · 60 créditos — R$ 9,99",
