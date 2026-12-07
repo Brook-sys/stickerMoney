@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Brook-sys/stickerMoney/internal/store"
 )
@@ -34,6 +35,9 @@ func TestPanelMetricsUseOnlySelectedPaymentDatabase(t *testing.T) {
 			if _, err := db.ConfirmPayment(ctx, store.Payment{OrderID: o.ID, Provider: mode, ProviderRef: "private-reference", AmountCents: offer.PriceCents, Currency: "BRL"}); err != nil {
 				t.Fatal(err)
 			}
+			// The metrics window excludes its end and DB timestamps have millisecond precision.
+			now := time.Now()
+			time.Sleep(now.Truncate(time.Millisecond).Add(time.Millisecond).Sub(now))
 		}
 		h, err := makePanel(settings{adminPrivate: true, provider: mode}, panelStore{db: db, connected: func() bool { return false }})
 		if err != nil {
