@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	helpText    = "👋 *Oi! Eu sou o StickerMoney.*\nMande um vídeo aqui e eu transformo em uma figurinha com som. Você começa com 2 criações grátis.\n\n*O que você quer fazer?*\n1 · Criar figurinha\n2 · Ver meu saldo\n3 · Ver pacotes\n4 · Acompanhar meu vídeo\n5 · Falar com suporte\n\nResponda com o número ou mande seu vídeo direto."
+	helpIntro   = "👋 *Oi! Eu sou o StickerMoney.*\nMande um vídeo aqui e eu transformo em uma figurinha com som. Você começa com 2 criações grátis."
+	helpOptions = "*O que você quer fazer?*\n1 · Criar figurinha\n2 · Ver meu saldo\n3 · Ver pacotes\n4 · Acompanhar meu vídeo\n5 · Falar com suporte\n\nResponda com o número ou mande seu vídeo direto."
 	createText  = "🎬 *Vamos criar uma figurinha!*\nMande um vídeo MP4 ou MOV com som, de até 16 MB. Envie como vídeo, não como documento.\nUso os primeiros 5 segundos e te aviso se precisar cortar. Cada vídeo usa 1 crédito; você começa com 2 grátis.\n\nDigite *menu* para voltar."
 	invalidTip  = "Mande um vídeo MP4 ou MOV com som, de até 16 MB."
 	noCreditTip = "Digite *3* para ver os pacotes. Depois, reenvie só os vídeos que não entraram."
@@ -271,10 +272,7 @@ func (e *Engine) command(parent context.Context, event Event) error {
 	}
 	switch intent {
 	case menuIntent:
-		msg = helpText
-		if e.cfg.Advanced {
-			msg = strings.Replace(msg, "\n\nResponda", "\n6 · Criação avançada\n\nResponda", 1)
-		}
+		msg = helpIntro + "\n\n" + e.menuOptions()
 	case adWelcomeIntent:
 		msg = "👋 *Boas-vindas ao StickerMoney!*\nSabe aquele vídeo que sempre faz o grupo rir? Manda ele aqui e eu transformo em uma *figurinha com som*, direto no WhatsApp.\n\n🎁 *Teste antes de comprar:* você começa com 2 criações grátis. É só enviar um vídeo com som, sem pagar nada."
 		if shop, ok := e.shop.(interface {
@@ -340,9 +338,20 @@ func (e *Engine) command(parent context.Context, event Event) error {
 			msg = "O cancelamento pelo chat não está disponível. Use status para consultar."
 		}
 	default:
-		msg = "Ficou confuso? Sem problema. Eu transformo um vídeo em figurinha com som, mostro seu saldo e abro a loja.\n\nMande um vídeo ou digite *menu* para ver as opções."
+		if shop, ok := e.shop.(NumberedShop); ok {
+			shop.ClosePackageMenu(event.Key)
+		}
+		msg = "Não reconheci sua resposta.\n\n" + e.menuOptions()
 	}
 	return e.commandReply(parent, event.Key, msg, err)
+}
+
+func (e *Engine) menuOptions() string {
+	options := helpOptions
+	if e.cfg.Advanced {
+		options = strings.Replace(options, "\n\nResponda", "\n6 · Criação avançada\n\nResponda", 1)
+	}
+	return options
 }
 
 func (e *Engine) commandReply(parent context.Context, key Key, msg string, err error) error {
